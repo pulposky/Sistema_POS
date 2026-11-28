@@ -73,6 +73,8 @@ def main(pagina: ft.Page):
     pagina.title = "SENA"
 
     pagina.theme_mode = ft.ThemeMode.LIGHT
+    # Flet 1.1 pasó las superficies por defecto a blanco neutro; TONAL conserva el tono de antes
+    pagina.theme = ft.Theme(surfaces=ft.ThemeSurfaces.TONAL)
 
     pagina.window.icon = "Logo_sena.ico"
 

@@ -136,7 +136,7 @@ def admin_panel_view(pagina: ft.Page, ir_a_inicio, admin):
             content=ft.Column(
                 [
                     ft.Text(valor, size=24, weight="bold", color=color_valor),
-                    ft.Text(etiqueta, size=13, color=ft.Colors.BLACK54),
+                    ft.Text(etiqueta, size=13, color=ft.Colors.BLACK_54),
                 ],
                 spacing=4,
                 horizontal_alignment=ft.CrossAxisAlignment.START,
@@ -898,7 +898,7 @@ def admin_panel_view(pagina: ft.Page, ir_a_inicio, admin):
                                 "Requiere que 'mysqldump' esté disponible en el sistema "
                                 "(viene instalado junto con MySQL, Laragon o XAMPP).",
                                 size=13,
-                                color=ft.Colors.BLACK54,
+                                color=ft.Colors.BLACK_54,
                             ),
                             btn_generar_respaldo,
                         ],
