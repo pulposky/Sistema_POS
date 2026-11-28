@@ -102,10 +102,10 @@ def nuevoUsuario(pagina, ir_a_inicio, ir_a_menu, usuario, admin_authorized=False
     # ---------------- BOTONES ----------------
 
     # Botón de guardado: llama a la función guardar() al hacer clic
-    boton_guardar = ft.ElevatedButton("Guardar ", on_click=guardar)
+    boton_guardar = ft.Button("Guardar ", on_click=guardar)
 
     # Botón de cancelar: vuelve al menú principal sin guardar
-    boton_cancelar = ft.ElevatedButton("Cancelar ", on_click=cancelar)
+    boton_cancelar = ft.Button("Cancelar ", on_click=cancelar)
 
     # ---------------- DISEÑO DE LA PANTALLA ----------------
     # Formulario vertical centrado con todos los campos y botones de acción

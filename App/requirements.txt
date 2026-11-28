@@ -1,4 +1,5 @@
-flet==0.85.2
+flet==0.86.5
+flet-desktop==0.86.5
 mysql-connector-python==9.7.0
 reportlab==4.5.1
 python-escpos==3.0
