@@ -12,3 +12,5 @@ __pycache__/
 Facturas/
 
 Informes/
+.venv/
+.superpowers/
