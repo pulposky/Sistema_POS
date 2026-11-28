@@ -31,7 +31,7 @@
 
 ---
 
-### Tarea 1: Flet 0.86.5 sin avisos de obsoleto
+### Task 1: Flet 0.86.5 sin avisos de obsoleto
 
 **Archivos:** `App/requirements.txt` (y el `requirements.txt` de la raíz si existe), las vistas que den aviso.
 
@@ -41,7 +41,7 @@
 - [ ] Repetir el recorrido: el log no tiene `DeprecationWarning` de Flet ni tracebacks. Los 3 tests pasan.
 - [ ] Commit `chore: subir Flet a 0.86.5 y quitar APIs obsoletas`.
 
-### Tarea 2: Flet 1.1.4
+### Task 2: Flet 1.1.4
 
 **Archivos:** `requirements.txt`, lo que rompa.
 
@@ -51,7 +51,7 @@
 - [ ] Comprobar que `flet build windows` (o el comando del README, "Generar el Ejecutable") sigue funcionando; si cambió, actualizar el README.
 - [ ] Commit `chore: subir Flet a 1.1.4`.
 
-### Tarea 3: Tema y componentes comunes
+### Task 3: Tema y componentes comunes
 
 **Archivos:**
 - Crear: `App/ui/__init__.py`, `App/ui/tema.py`, `App/ui/componentes.py`
@@ -69,7 +69,7 @@
 - [ ] Ejecutar: `OK`. Los otros tests pasan.
 - [ ] Commit `feat(ui): tema y componentes comunes`.
 
-### Tarea 4: Documentos en espera
+### Task 4: Documentos en espera
 
 **Archivos:**
 - Crear: `App/controllers/esperaController.py`
@@ -94,7 +94,7 @@
 - [ ] Ejecutar: falla. Implementar. Ejecutar: `OK`.
 - [ ] Commit `feat: documentos en espera`.
 
-### Tarea 5: Carcasa (una ventana, menú lateral, teclado central)
+### Task 5: Carcasa (una ventana, menú lateral, teclado central)
 
 **Archivos:**
 - Crear: `App/ui/shell.py`
@@ -121,7 +121,7 @@
 - [ ] En vivo: login → entra a Vender; menú lateral funciona; facturador con clave equivocada se queda y ve aviso.
 - [ ] Commit `feat(ui): ventana única con menú lateral`.
 
-### Tarea 6: Vistas viejas dentro de la carcasa
+### Task 6: Vistas viejas dentro de la carcasa
 
 **Archivos:** `App/views/{vender,comprar,remision,inventario,entradas,consultarFacturas,actualizarFacturas,crearUsuario,adminPanel}.py`, `App/utils/{buscarProducto,buscarCliente,buscarProveedor,metodoPago,crearP_C,entregarApartado,solicitarAdmin}.py`, `App/routers/navegacion.py`.
 
@@ -137,7 +137,7 @@
 - [ ] Tests pasan. Recorrido en vivo de todas las secciones sin tracebacks.
 - [ ] Commit `refactor(ui): vistas dentro de la ventana única`.
 
-### Tarea 7: Vender nuevo
+### Task 7: Vender nuevo
 
 **Archivos:**
 - Modificar: `App/views/vender.py` (se rehace la pantalla), `App/controllers/ventasController.py` si hace falta
@@ -157,7 +157,7 @@
 - [ ] En vivo (con respaldo): venta Caja x10; poner en espera, ir a Inventario y volver (la venta sigue); dos ventas en espera con el mismo producto y stock justo (la segunda avisa y sigue abierta); restaurar.
 - [ ] Commit `feat(vender): pantalla nueva con ventas en espera`.
 
-### Tarea 8: Pedidos web y Nequi
+### Task 8: Pedidos web y Nequi
 
 **Archivos:**
 - Crear: `App/views/pedidosWeb.py` (a partir de `utils/entregarApartado.py`, que se borra)
@@ -175,7 +175,7 @@
 - [ ] En vivo (con respaldo): entregar el pedido #31 ($37.500, guarda "Nequi"); el contador baja en 1; restaurar.
 - [ ] Commit `feat: sección de pedidos web, contador y Nequi`.
 
-### Tarea 9: Facturas
+### Task 9: Facturas
 
 **Archivos:**
 - Crear: `App/views/facturas.py` (une `consultarFacturas.py` y `actualizarFacturas.py`, que se borran)
@@ -190,7 +190,7 @@
 - [ ] En vivo (con respaldo): consultar una venta web y una normal, reimprimir sin impresora (sale "Abrir PDF"), editar como facturador con clave; restaurar.
 - [ ] Commit `feat(facturas): consulta y edición en una sección`.
 
-### Tarea 10: Inventario y Entradas
+### Task 10: Inventario y Entradas
 
 **Archivos:** `App/views/inventario.py`, `App/views/entradas.py`.
 
@@ -198,7 +198,7 @@
 - [ ] En vivo: buscar producto, exportar informe, registrar una entrada (con respaldo); restaurar.
 - [ ] Commit `feat(ui): inventario y entradas`.
 
-### Tarea 11: Compras y Remisiones
+### Task 11: Compras y Remisiones
 
 **Archivos:** `App/views/comprar.py`, `App/views/remision.py`.
 
@@ -208,7 +208,7 @@
 - [ ] En vivo (con respaldo): una compra y una remisión, cada una con una segunda en espera; restaurar.
 - [ ] Commit `feat(ui): compras y remisiones con documentos en espera`.
 
-### Tarea 12: Admin y limpieza final
+### Task 12: Admin y limpieza final
 
 **Archivos:**
 - Modificar: `App/views/adminPanel.py` (sección; "Nuevo usuario" dentro de la pestaña Usuarios, usando `views/crearUsuario.py`)
