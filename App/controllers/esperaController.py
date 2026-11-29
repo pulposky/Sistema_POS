@@ -38,5 +38,9 @@ class DocumentosEnEspera:
             del self._en_espera[indice]
         self._actual = doc
 
+    def quitar(self, doc: dict) -> None:
+        """Saca de la espera ese documento (por identidad, no por contenido)."""
+        self._en_espera[:] = [d for d in self._en_espera if d is not doc]
+
     def terminar_actual(self) -> None:
         self._actual = self._nuevo()

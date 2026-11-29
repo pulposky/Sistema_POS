@@ -25,6 +25,13 @@ vc.imprimir_factura_datos = lambda **_: False
 impreso, ruta = vc.imprimir_o_ofrecer_pdf(5, usuario)
 assert impreso is False and ruta and os.path.isfile(ruta) and os.path.getsize(ruta) > 0, ruta
 
+# La impresora lanza una excepción: cuenta como no impreso y se ofrece el PDF
+def revienta(**_):
+    raise OSError("impresora desconectada")
+vc.imprimir_factura_datos = revienta
+impreso, ruta = vc.imprimir_o_ofrecer_pdf(5, usuario)
+assert impreso is False and ruta and os.path.isfile(ruta), ruta
+
 # Con impresora: no hace falta PDF
 vc.imprimir_factura_datos = lambda **_: True
 assert vc.imprimir_o_ofrecer_pdf(5, usuario) == (True, None)

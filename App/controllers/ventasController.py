@@ -680,8 +680,12 @@ def imprimir_o_ofrecer_pdf(id_venta, usuario, ticket=None):
     ticket = ticket or _ticket_de_venta_guardada(id_venta)
     if not ticket:
         return False, None
-    if imprimir_factura_datos(id_factura=id_venta, usuario=usuario, **ticket):
-        return True, None
+    try:
+        if imprimir_factura_datos(id_factura=id_venta, usuario=usuario, **ticket):
+            return True, None
+    except Exception as err:
+        # La venta ya está guardada: un fallo al imprimir nunca debe dejarla cobrable otra vez
+        print(f"Error al imprimir el ticket {id_venta}: {err}")
     return False, generar_factura_pdf(id_factura=id_venta, usuario=usuario, abrir=False, **ticket)
 
 

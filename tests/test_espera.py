@@ -73,4 +73,15 @@ try:
 except IndexError:
     pass
 
-print('OK: 7 casos')
+# quitar saca por identidad (la vendida), aunque haya otra igual; si no está, no hace nada.
+d = DocumentosEnEspera(nuevo)
+for n in ("a", "a"):
+    con_linea(d.actual, n)
+    d.poner_en_espera()
+segunda = d.en_espera[1]
+d.quitar(segunda)
+assert d.cuantos_en_espera() == 1 and d.en_espera[0] is not segunda
+d.quitar(segunda)
+assert d.cuantos_en_espera() == 1
+
+print('OK: 8 casos')
