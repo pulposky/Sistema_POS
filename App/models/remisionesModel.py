@@ -64,7 +64,7 @@ def guardar_remision(remision_datos, detalles):
             remision_datos.get("tipo_remision"),
             remision_datos.get("id_cliente"),
             remision_datos.get("id_usuario", 1),
-            remision_datetime.get("notas", ""),
+            remision_datos.get("notas", ""),
         ))
 
         # Obtiene el ID auto-generado de la remisión recién insertada
