@@ -1,11 +1,13 @@
 """Carcasa del POS: una sola ventana con login, menú lateral y un teclado central."""
 
+import asyncio
 import inspect
 from dataclasses import dataclass, replace
 from typing import Callable
 
 import flet as ft
 
+from models.ventasModel import contar_pedidos_por_entregar
 from ui.componentes import aviso, confirmar
 from ui.tema import crear_tema
 from utils.roles import es_administrador, es_facturador
@@ -26,6 +28,8 @@ class Contexto:
     ir_a: Callable[..., None]
     pedir_admin: Callable[[Callable[[dict], None]], None]
     admin: dict | None = None  # administrador que desbloqueó la sección (si hubo candado)
+    # Recuenta los pedidos web por entregar y actualiza el contador del menú
+    actualizar_pedidos: Callable[[], None] = lambda: None
 
 
 # (clave, texto, icono, solo_admin)
@@ -65,6 +69,8 @@ class Shell:
         self._activa = None
         self._clave_activa = None
         self._contadores = {}
+        self._contar = contar_pedidos_por_entregar
+        self._sesion = 0  # cambia al entrar y al salir: corta el recuento periódico de la sesión anterior
         pagina.window.maximized = True
         pagina.theme = crear_tema()
         pagina.on_keyboard_event = self._teclado
@@ -76,6 +82,7 @@ class Shell:
     def mostrar_login(self):
         from views.login import login_view
         self.usuario = None
+        self._sesion += 1
         self._clave_activa = None
         self._secciones.clear()
         self._contadores.clear()
@@ -93,8 +100,11 @@ class Shell:
             aviso(self.pagina, "Este usuario no tiene acceso al sistema.", "error")
             return
         self.usuario = usuario
-        self._ctx = Contexto(self.pagina, usuario, self.ir_a, self.pedir_admin)
+        self._ctx = Contexto(self.pagina, usuario, self.ir_a, self.pedir_admin,
+                             actualizar_pedidos=self.actualizar_pedidos)
         self.montar()
+        self.actualizar_pedidos()
+        self._vigilar_pedidos()
         self.ir_a(clave)
 
     def ir_a(self, clave, **kw):
@@ -132,6 +142,26 @@ class Shell:
         self._contadores[clave] = n
         if self.usuario:
             self._pintar()
+
+    def actualizar_pedidos(self):
+        """Recuenta los pedidos web por entregar (None, sin insignia, si la base falla)."""
+        self.poner_contador("pedidos_web", self._contar())
+
+    def _vigilar_pedidos(self):
+        """Recuenta cada 60 s mientras siga esta sesión; al salir o entrar otro usuario la tarea termina."""
+        self._sesion += 1
+        sesion = self._sesion
+
+        async def vigilar():
+            while True:
+                await asyncio.sleep(60)
+                if self.usuario is None or self._sesion != sesion:
+                    return
+                n = await asyncio.to_thread(self._contar)  # la base no congela la ventana
+                if self.usuario is not None and self._sesion == sesion:
+                    self.poner_contador("pedidos_web", n)
+
+        self.pagina.run_task(vigilar)
 
     def pedir_admin(self, al_autorizar: Callable[[dict], None]):
         from utils.solicitarAdmin import solicitar_password_admin
@@ -184,7 +214,9 @@ class Shell:
             ft.NavigationRailDestination(
                 icon=ft.Icons.LOCK if bloqueado else iconos[clave],
                 label=_TEXTOS[clave],
-                badge=str(self._contadores[clave]) if self._contadores.get(clave) else None,
+                badge=(ft.Badge(label=str(self._contadores[clave]), bgcolor=ft.Colors.AMBER_700,
+                                text_color=ft.Colors.BLACK)
+                       if self._contadores.get(clave) else None),
             )
             for clave, bloqueado in self._visibles
         ]

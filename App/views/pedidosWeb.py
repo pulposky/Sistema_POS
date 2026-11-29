@@ -1,20 +1,18 @@
+"""
+Sección Pedidos web: entrega en el POS de los pedidos de la tienda ya pagados.
+
+Lista con búsqueda a la izquierda y detalle del pedido elegido a la derecha.
+"Entregar e imprimir" (F2) guarda la venta con el total de la tienda (envío y
+cupón incluidos), SIN descontar stock (la tienda ya lo hizo), marca el pedido
+como entregado e imprime el ticket. Tras entregar se actualiza el contador del
+menú con `contexto.actualizar_pedidos()`.
+"""
+
 import flet as ft
+
 from controllers import ventasController as ventas_controller
-
-
-# ============================================================================
-# ENTREGA DE PEDIDOS WEB EN EL POS (F9)
-# ============================================================================
-# Ventana con los pedidos web ya pagados (izquierda) y el detalle del pedido
-# elegido (derecha). "Entregar e imprimir" guarda la venta con el total de la
-# tienda (envío y cupón incluidos), SIN descontar stock (la tienda ya lo hizo),
-# marca el pedido como entregado e imprime el ticket.
-#
-# Dependencias:
-#   - controllers.ventasController.obtener_pedidos_por_entrega()
-#   - controllers.ventasController.resumen_pedido()
-#   - controllers.ventasController.entregar_pedido_web()
-# ============================================================================
+from ui.componentes import aviso, aviso_pdf, boton_accion
+from ui.shell import Seccion, Contexto
 
 _NOMBRE_PAGO = {'efectivo': 'Efectivo', 'nequi': 'Nequi'}
 
@@ -23,23 +21,11 @@ def _dinero(valor):
     return f"${float(valor):,.0f}".replace(",", ".")
 
 
-def entregar_pedido_view(pagina: ft.Page, usuario, al_entregar):
-    """
-    Crea la ventana de entrega de pedidos web.
-
-    Parámetros:
-        pagina (ft.Page): Página de Flet donde se mostrará.
-        usuario (dict): Usuario logueado (cajero que entrega).
-        al_entregar (callable): Recibe el texto de confirmación cuando un
-            pedido se entrega, para notificarlo en vender.py.
-
-    Retorna:
-        ft.AlertDialog listo para abrirse.
-    """
-
+def pedidos_web(contexto: Contexto) -> Seccion:
+    pagina = contexto.pagina
+    usuario = contexto.usuario
     pedidos = []
     seleccionado = None
-    dialogo_cerrado = False
 
     # ---------------- CONTROLES ----------------
     campo_buscar = ft.TextField(
@@ -49,11 +35,8 @@ def entregar_pedido_view(pagina: ft.Page, usuario, al_entregar):
     lista = ft.Column(scroll=ft.ScrollMode.AUTO, spacing=4, expand=True)
     detalle = ft.Column(scroll=ft.ScrollMode.AUTO, spacing=6, expand=True)
     mensaje = ft.Text("", size=12, color=ft.Colors.RED)
-    boton_entregar = ft.Button(
-        "Entregar e imprimir", icon=ft.Icons.CHECK, disabled=True,
-        bgcolor=ft.Colors.GREEN_700, color=ft.Colors.WHITE,
-        on_click=lambda e: entregar(),
-    )
+    boton_entregar = boton_accion("Entregar e imprimir", ft.Icons.CHECK, lambda e: entregar(), "F2", "cobrar")
+    boton_entregar.disabled = True
 
     # ---------------- FUNCIONES ----------------
     def cargar():
@@ -85,7 +68,7 @@ def entregar_pedido_view(pagina: ft.Page, usuario, al_entregar):
                     ]),
                     padding=8,
                     border_radius=5,
-                    bgcolor=ft.Colors.BLUE_100 if es_actual else ft.Colors.WHITE,
+                    bgcolor=ft.Colors.BLUE_100 if es_actual else None,
                     border=ft.Border.all(1, ft.Colors.BLACK_12),
                     on_click=lambda e, p=p: elegir(p),
                 )
@@ -139,9 +122,9 @@ def entregar_pedido_view(pagina: ft.Page, usuario, al_entregar):
 
     def entregar():
         nonlocal seleccionado
-        if seleccionado is None:
+        if seleccionado is None or boton_entregar.disabled:
             return
-        boton_entregar.disabled = True
+        boton_entregar.disabled = True  # evita doble clic mientras se guarda
         pagina.update()
         id_pedido = seleccionado['id_pedido']
         try:
@@ -152,6 +135,7 @@ def entregar_pedido_view(pagina: ft.Page, usuario, al_entregar):
             mensaje.value = str(err)
             seleccionado = None
             cargar()
+            contexto.actualizar_pedidos()
             return
         except Exception as err:
             mensaje.value = f"No se pudo entregar el pedido: {err}"
@@ -159,42 +143,36 @@ def entregar_pedido_view(pagina: ft.Page, usuario, al_entregar):
             pagina.update()
             return
 
+        seleccionado = None
+        mensaje.value = ""
+        cargar()
+        contexto.actualizar_pedidos()
         texto = f"Pedido web #{id_pedido} entregado (venta #{resultado['id_venta']})."
-        if not resultado['impreso']:
-            texto += " No se pudo imprimir: reimprímelo desde Consultar (F6/F7)."
-        cerrar_dialogo()
-        al_entregar(texto)
+        ruta = resultado.get('ruta_pdf')
+        if resultado['impreso']:
+            aviso(pagina, texto, "exito")
+        elif ruta:
+            aviso_pdf(pagina, texto + " El ticket no se imprimió.", ruta)
+        else:
+            aviso(pagina, texto + " No se pudo imprimir ni generar el PDF: reimprímelo desde Facturas.", "error")
 
-    def cerrar_dialogo(e=None):
-        nonlocal dialogo_cerrado
-        if dialogo_cerrado:
-            return
-        dialogo_cerrado = True
-        dialog.open = False
-        pagina.update()
+    def teclado(e: ft.KeyboardEvent) -> bool:
+        modificador = any(getattr(e, m, False) for m in ("ctrl", "alt", "shift", "meta"))
+        if e.key != "F2" or modificador:
+            return False
+        entregar()
+        return True
 
-    async def teclado(e: ft.KeyboardEvent):
-        if e.key == "Escape":
-            cerrar_dialogo()
-
-    # ---------------- DIALOG ----------------
-    dialog = ft.AlertDialog(
-        title=ft.Text("Pedidos web por entregar (F9)"),
-        content=ft.Row(
-            [
-                ft.Column([campo_buscar, lista], width=330),
-                ft.VerticalDivider(),
-                ft.Column([detalle, mensaje, ft.Row([boton_entregar], alignment=ft.MainAxisAlignment.END)],
-                          width=420),
-            ],
-            width=780,
-            height=480,
-            vertical_alignment=ft.CrossAxisAlignment.START,
-        ),
-        actions=[ft.TextButton("Cerrar", on_click=cerrar_dialogo)],
-        on_dismiss=cerrar_dialogo,
+    # ---------------- LAYOUT ----------------
+    contenido = ft.Row(
+        [
+            ft.Column([campo_buscar, lista], width=330),
+            ft.VerticalDivider(),
+            ft.Column([detalle, mensaje, ft.Row([boton_entregar], alignment=ft.MainAxisAlignment.END)],
+                      expand=True),
+        ],
+        expand=True,
+        vertical_alignment=ft.CrossAxisAlignment.START,
     )
 
-    dialog.al_teclado = teclado  # la carcasa (ui/shell.py) enruta el teclado
-    cargar()
-    return dialog
+    return Seccion(contenido=contenido, al_teclado=teclado, al_mostrar=cargar)

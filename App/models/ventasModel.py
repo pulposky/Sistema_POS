@@ -1002,7 +1002,7 @@ _SQL_LINEAS_PEDIDO = """
 """
 
 # La tienda guarda 'nequi' / 'efectivo'; el POS usa sus propios nombres.
-_METODO_PAGO_POS = {'efectivo': 'Efectivo', 'nequi': 'Transferencia'}
+_METODO_PAGO_POS = {'efectivo': 'Efectivo', 'nequi': 'Nequi'}
 
 
 def _numero(valor):
@@ -1079,6 +1079,16 @@ def obtener_pedidos_por_entrega():
     finally:
         cursor.close()
         conexion.close()
+
+
+def contar_pedidos_por_entregar():
+    """Cuántos pedidos web hay por entregar; None si la base falla (nunca lanza)."""
+    try:
+        # shortcut: trae los pedidos completos para contarlos; si son cientos, cambiar a un COUNT
+        return len(obtener_pedidos_por_entrega())
+    except Exception as err:
+        print(f"Error al contar pedidos por entregar: {err}")
+        return None
 
 
 def entregar_pedido(id_pedido, id_usuario, lineas_vistas=None):

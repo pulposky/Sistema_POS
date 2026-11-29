@@ -124,7 +124,8 @@ def entregar_pedido_web(id_pedido, usuario, lineas_vistas=None):
     guardada y se puede reimprimir desde Consultar (F6/F7).
 
     Returns:
-        dict: {'id_venta', 'resumen', 'pedido', 'impreso': bool}.
+        dict: {'id_venta', 'resumen', 'pedido', 'impreso': bool, 'ruta_pdf': str|None}.
+        Si no se imprimió, ruta_pdf es el PDF generado (sin abrir) para ofrecerlo.
     Raises:
         ValueError: con el mensaje para el cajero si ya no se puede entregar.
     """
@@ -148,26 +149,22 @@ def entregar_pedido_web(id_pedido, usuario, lineas_vistas=None):
         }
         for l in resumen["lineas"]
     ]
+    ticket = dict(
+        cliente=cliente,
+        productos=productos_ticket,
+        total=resumen["total"],
+        metodo_pago=f"Pedido web #{id_pedido} ({pedido.get('metodo_pago') or 'pagado'})",
+        dinero_recibido=resumen["total"],
+        cambio=0,
+        envio=resumen["envio"],
+        descuento=resumen["descuento"],
+    )
     try:
-        # generar_factura_pdf atrapa sus propios errores y devuelve None
-        ruta = generar_factura_pdf(
-            id_factura=resultado["id_venta"],
-            cliente=cliente,
-            usuario=usuario,
-            productos=productos_ticket,
-            total=resumen["total"],
-            metodo_pago=f"Pedido web #{id_pedido} ({pedido.get('metodo_pago') or 'pagado'})",
-            dinero_recibido=resumen["total"],
-            cambio=0,
-            envio=resumen["envio"],
-            descuento=resumen["descuento"],
-            abrir=True,
-        )
-        impreso = ruta is not None
+        impreso, ruta_pdf = imprimir_o_ofrecer_pdf(resultado["id_venta"], usuario, ticket)
     except Exception as err:
         print(f"Pedido #{id_pedido} entregado, pero falló la impresión: {err}")
-        impreso = False
-    return dict(resultado, impreso=impreso)
+        impreso, ruta_pdf = False, None
+    return dict(resultado, impreso=impreso, ruta_pdf=ruta_pdf)
 
 
 # ---------------------------------------------------

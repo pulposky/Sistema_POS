@@ -50,6 +50,7 @@ except PermissionError:
 # Ventana maximizada y tema al crear
 pagina = PaginaFalsa()
 shell = Shell(pagina)
+shell._contar = lambda: 4  # sin base real
 assert pagina.window.maximized is True
 assert pagina.theme is not None
 
@@ -166,6 +167,7 @@ dialogo3.open = False
 # Un ítem con candado pasa el admin desbloqueado a la fábrica por el Contexto
 ctxs = []
 shell2 = Shell(PaginaFalsa())
+shell2._contar = lambda: None
 shell2.registrar("entradas", lambda ctx: ctxs.append(ctx) or Seccion(ft.Text("e")))
 shell2.entrar({"nombre": "Fer", "rol": "facturador"}, "vender")
 pedidos = []
@@ -192,5 +194,30 @@ shell2.poner_contador("pedidos_web", 3)
 shell2.pagina.add = lambda *c: None
 shell2.mostrar_login()
 assert shell2._secciones == {} and shell2._contadores == {}
+
+# Contador de pedidos web: se pone al entrar, None no rompe ni pone insignia, y el bucle de 60 s muere al salir
+assert shell._contadores["pedidos_web"] == 4
+shell._pintar()
+etiquetas = {d.label: d.badge for d in shell._rail.destinations}
+assert etiquetas["Pedidos web"].label == "4" and etiquetas["Vender"] is None
+shell.poner_contador("pedidos_web", None)  # la base falló: sin insignia y sin error
+assert all(d.badge is None for d in shell._rail.destinations)
+
+import asyncio
+bucles = []
+shell3 = Shell(PaginaFalsa())
+shell3._contar = lambda: 7
+shell3.pagina.run_task = lambda fn, *a: bucles.append(fn)
+shell3.registrar("vender", lambda ctx: Seccion(ft.Text("v")))
+shell3.entrar({"nombre": "Ana", "rol": "admin"})
+assert len(bucles) == 1 and shell3._contadores["pedidos_web"] == 7
+shell3.mostrar_login = Shell.mostrar_login.__get__(shell3)
+shell3.pagina.add = lambda *c: None
+shell3.mostrar_login()  # salir: el bucle pendiente debe terminar sin tocar el contador
+_dormir = asyncio.sleep
+asyncio.sleep = lambda s: _dormir(0)
+asyncio.run(bucles[0]())
+asyncio.sleep = _dormir
+assert shell3._contadores == {}
 
 print("OK")

@@ -110,7 +110,7 @@ res = entregar(bd)
 assert res['id_venta'] == 99 and bd.confirmada
 assert sum('FOR UPDATE' in s for s in bd.sqls) == 2
 fecha, total, metodo, estado, id_cliente, id_usuario, recibido, cambio, nota, id_apartado = bd.venta
-assert total == 36500 and metodo == 'Transferencia' and recibido == 36500 and cambio == 0
+assert total == 36500 and metodo == 'Nequi' and recibido == 36500 and cambio == 0
 assert id_cliente == 7 and id_usuario == 2 and id_apartado == 1 and nota == 'Pedido web #31'
 assert [(d[2], d[3]) for d in bd.detalles] == [(20, 1400), (3, 2000)]
 assert all(l['estado'] == 'entregado' for l in bd.pedido['lineas'])
@@ -154,10 +154,16 @@ from controllers import ventasController as vc
 vc.entregar_pedido = lambda id_pedido, id_usuario, lineas_vistas=None: {
     'id_venta': 5, 'id_cliente': 1, 'pedido': {'nombre_cliente': 'Ana', 'metodo_pago': 'nequi'},
     'resumen': {'lineas': [], 'total': 0, 'envio': 0, 'descuento': 0}}
+vc.imprimir_factura_datos = lambda **k: False
 vc.generar_factura_pdf = lambda **k: None
-assert vc.entregar_pedido_web(31, {'id_usuario': 1})['impreso'] is False
+r = vc.entregar_pedido_web(31, {'id_usuario': 1})
+assert r['impreso'] is False and r['ruta_pdf'] is None
 vc.generar_factura_pdf = lambda **k: 'ruta.pdf'
-assert vc.entregar_pedido_web(31, {'id_usuario': 1})['impreso'] is True
+r = vc.entregar_pedido_web(31, {'id_usuario': 1})
+assert r['impreso'] is False and r['ruta_pdf'] == 'ruta.pdf'  # no imprimió: se ofrece el PDF
+vc.imprimir_factura_datos = lambda **k: True
+r = vc.entregar_pedido_web(31, {'id_usuario': 1})
+assert r['impreso'] is True and r['ruta_pdf'] is None
 
 # Reimpresión: envío y cupón del pedido si cuadran con el total guardado.
 assert vc.ajustes_venta_web({'total': 36500, 'pedido_envio': 6000, 'pedido_descuento': 3500}, 34000) == (6000, 3500)

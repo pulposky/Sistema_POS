@@ -23,6 +23,12 @@ def aviso(pagina: ft.Page, texto: str, tipo: str = "info",
     pagina.update()
 
 
+def aviso_pdf(pagina: ft.Page, texto: str, ruta: str) -> None:
+    """Aviso de error con el botón «Abrir PDF» (el ticket no se imprimió pero el PDF existe)."""
+    from utils.generarFactura import _abrir_archivo
+    aviso(pagina, texto, "error", accion=("Abrir PDF", lambda: _abrir_archivo(ruta)))
+
+
 def boton_accion(texto: str, icono, al_tocar, atajo: str | None = None,
                  tipo: str = "normal") -> ft.Control:
     """Botón con icono y atajo opcional; tipo: "normal", "cobrar" o "borrar"."""

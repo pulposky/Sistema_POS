@@ -37,7 +37,8 @@ def metodo_pago_view(pagina: ft.Page, total, callback, productos=None):
         total (float): Monto total de la venta a pagar.
         callback (callable): Función que recibe un diccionario con la
             información del pago al confirmar. El diccionario contiene:
-            - metodo_pago (str): "Transferencia", "Efectivo", "Mixto" o "Credito".
+            - metodo_pago (str): "Transferencia", "Nequi", "Efectivo", "Mixto" o "Credito".
+              Nequi se cobra como Transferencia (el total completo en `transferencia`).
             - dinero_recibido (float): Suma de efectivo + transferencia.
             - efectivo (float): Monto en efectivo.
             - transferencia (float): Monto por transferencia.
@@ -208,8 +209,8 @@ def metodo_pago_view(pagina: ft.Page, total, callback, productos=None):
             fila_efectivo.visible    = True
             campo_transferencia.value = "0"
 
-        elif metodo_actual == "Transferencia":
-            # Transferencia pura: el monto es el total automáticamente
+        elif metodo_actual in ("Transferencia", "Nequi"):
+            # Transferencia o Nequi puras: el monto es el total automáticamente
             texto_transferencia.visible = True
             # En transferencias se registra el banco o comprobante.
 
@@ -264,12 +265,12 @@ def metodo_pago_view(pagina: ft.Page, total, callback, productos=None):
                 traceback.print_exc()
             return
 
-        # 2. Transferencia pura: el total se paga completo por transferencia
-        if metodo_actual == "Transferencia":
+        # 2. Transferencia o Nequi puras: el total se paga completo por transferencia
+        if metodo_actual in ("Transferencia", "Nequi"):
             cerrar_dialogo()
             try:
                 callback({
-                    "metodo_pago":     "Transferencia",
+                    "metodo_pago":     metodo_actual,
                     "dinero_recibido": total,
                     "efectivo":        0,
                     "transferencia":   total,
@@ -374,6 +375,7 @@ def metodo_pago_view(pagina: ft.Page, total, callback, productos=None):
                         content=ft.Column(
                             [
                                 ft.Radio(value="Transferencia", label="🏦 Transferencia"),
+                                ft.Radio(value="Nequi",         label="📱 Nequi"),
                                 ft.Radio(value="Efectivo",      label="💵 Efectivo"),
                                 ft.Radio(value="Mixto",         label="💵🏦 Mixto"),
                                 ft.Radio(value="Credito",       label="📄 Crédito"),

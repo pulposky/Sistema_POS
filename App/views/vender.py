@@ -19,13 +19,11 @@ import flet as ft
 from controllers import ventasController as ventas_controller
 from controllers.esperaController import DocumentosEnEspera
 from models.ventasModel import buscar_producto as buscar_productos_bd
-from ui.componentes import aviso, boton_accion, confirmar
+from ui.componentes import aviso, aviso_pdf, boton_accion, confirmar
 from ui.shell import Seccion, Contexto
 from utils.buscarCliente import buscar_cliente_view
 from utils.buscarProducto import buscar_producto_view
 from utils.crearP_C import Crear
-from utils.entregarApartado import entregar_pedido_view
-from utils.generarFactura import _abrir_archivo
 from utils.metodoPago import metodo_pago_view
 
 
@@ -309,8 +307,7 @@ def vender(contexto: Contexto) -> Seccion:
         elif resultado.get("impreso"):
             aviso(pagina, f"Venta #{numero} guardada, pero no se pudo generar el PDF.", "info")
         elif ruta:
-            aviso(pagina, f"Venta #{numero} guardada, pero el ticket no se imprimió.", "error",
-                  accion=("Abrir PDF", lambda: _abrir_archivo(ruta)))
+            aviso_pdf(pagina, f"Venta #{numero} guardada, pero el ticket no se imprimió.", ruta)
         else:
             aviso(pagina, f"Venta #{numero} guardada, pero no se pudo imprimir ni generar el PDF.", "error")
         pagina.run_task(enfocar_buscador)
@@ -336,10 +333,6 @@ def vender(contexto: Contexto) -> Seccion:
     def crear_producto_o_cliente():
         _abrir_dialogo(pagina, Crear(pagina, lambda _opcion: None))
 
-    def pedidos_web():
-        # shortcut: Task 8 crea la sección; hasta entonces F9 abre el diálogo de entrega de siempre
-        _abrir_dialogo(pagina, entregar_pedido_view(pagina, usuario, lambda texto: aviso(pagina, texto, "exito")))
-
     acciones = {
         "F1": buscar_cliente,
         "F2": cobrar,
@@ -349,7 +342,7 @@ def vender(contexto: Contexto) -> Seccion:
         "F6": lambda: contexto.ir_a("facturas"),
         "F7": lambda: contexto.ir_a("facturas"),
         "F8": crear_producto_o_cliente,
-        "F9": pedidos_web,
+        "F9": lambda: contexto.ir_a("pedidos_web"),
     }
 
     def teclado(e: ft.KeyboardEvent) -> bool:
