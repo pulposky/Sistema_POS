@@ -200,11 +200,19 @@ class Shell:
 
     # ---------- Teclado ----------
     def _dialogo_abierto(self):
-        # El último agregado al overlay es el que está encima
-        for control in [getattr(self.pagina, "dialog", None)] + list(reversed(self.pagina.overlay)):
-            if isinstance(control, ft.AlertDialog) and control.open:
+        """El diálogo abierto que está encima: los de show_dialog y los del overlay (no avisos)."""
+        pila = getattr(getattr(self.pagina, "_dialogs", None), "controls", [])
+        for control in list(reversed(pila)) + list(reversed(self.pagina.overlay)):
+            if isinstance(control, ft.DialogControl) and not isinstance(control, ft.SnackBar) and control.open:
                 return control
         return None
+
+    def _cerrar_dialogo(self, dialogo):
+        if dialogo in getattr(getattr(self.pagina, "_dialogs", None), "controls", []):
+            self.pagina.pop_dialog()  # los de show_dialog se cierran por la pila de la página
+        else:
+            dialogo.open = False
+            self.pagina.update()
 
     def _teclado(self, e):
         dialogo = self._dialogo_abierto()
@@ -214,11 +222,15 @@ class Shell:
             if propio:
                 self._ejecutar(propio, e)
             elif e.key == "Escape":
-                dialogo.open = False
-                self.pagina.update()
+                self._cerrar_dialogo(dialogo)
             return
-        if self.usuario and e.ctrl and len(e.key) == 1 and e.key in "1234567":
-            self.ir_a(self._visibles[int(e.key) - 1][0])
+        # Ctrl+1..7; AltGr llega como ctrl+alt y no debe cambiar de sección al escribir @, # o |
+        if self.usuario and e.ctrl and not e.alt and not e.shift and len(e.key) == 1 and e.key in "1234567":
+            indice = int(e.key) - 1
+            if indice < len(self._visibles):
+                clave = self._visibles[indice][0]
+                if clave != self._clave_activa:
+                    self.ir_a(clave)
             return
         if self._activa and self._activa.al_teclado:
             self._ejecutar(self._activa.al_teclado, e)

@@ -30,8 +30,8 @@ class PaginaFalsa:
         self.controls.clear()
 
 
-def tecla(key, ctrl=False):
-    return SimpleNamespace(key=key, ctrl=ctrl, shift=False, alt=False)
+def tecla(key, ctrl=False, alt=False, shift=False):
+    return SimpleNamespace(key=key, ctrl=ctrl, shift=shift, alt=alt)
 
 
 # items_visibles por rol
@@ -86,6 +86,35 @@ otros = []
 shell.registrar("pedidos_web", lambda ctx: Seccion(ft.Text("web"), al_mostrar=lambda: otros.append("web")))
 pagina.on_keyboard_event(tecla("2", ctrl=True))
 assert otros == ["web"]
+# Ctrl+2 sobre la sección ya activa no hace nada (ni vuelve a llamar al_mostrar)
+pagina.on_keyboard_event(tecla("2", ctrl=True))
+assert otros == ["web"]
+# AltGr (ctrl+alt) + 1 no cambia de sección: se está escribiendo "|"
+n_vender = len(mostradas)
+pagina.on_keyboard_event(tecla("1", ctrl=True, alt=True))
+assert len(mostradas) == n_vender and shell._clave_activa == "pedidos_web"
+# Ctrl+Shift+1 tampoco
+pagina.on_keyboard_event(tecla("1", ctrl=True, shift=True))
+assert shell._clave_activa == "pedidos_web"
+# Un diálogo de show_dialog (DatePicker) bloquea las teclas de la sección y Esc usa pop_dialog
+fecha = ft.DatePicker()
+fecha.open = True
+cerrados = []
+pagina._dialogs = SimpleNamespace(controls=[fecha])
+
+
+def pop_dialog():
+    fecha.open = False
+    cerrados.append(1)
+    return fecha
+
+
+pagina.pop_dialog = pop_dialog
+pagina.on_keyboard_event(tecla("F2"))
+assert teclas == ["F2"] and not cerrados
+pagina.on_keyboard_event(tecla("Escape"))
+assert cerrados == [1] and fecha.open is False
+pagina._dialogs = SimpleNamespace(controls=[])
 
 # salir con puede_salir que avisa: no vuelve al login hasta confirmar
 logins = []
