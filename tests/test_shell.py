@@ -146,6 +146,17 @@ assert len(pedidos) == 1 and not ctxs
 pedidos[0]({"nombre": "Jefe", "rol": "admin"})
 assert ctxs[0].admin == {"nombre": "Jefe", "rol": "admin"}
 
+# Actualizar facturas está en el menú con candado para el facturador
+assert "actualizar_facturas" in [c for c, _ in items_visibles("admin")]
+assert dict(items_visibles("facturador"))["actualizar_facturas"]
+# Una clave admin-only (menú o no) pide admin al facturador y no construye la sección
+for clave in ("actualizar_facturas", "nuevo_usuario"):
+    ctxs.clear()
+    pedidos.clear()
+    shell2.registrar(clave, lambda ctx: ctxs.append(ctx) or Seccion(ft.Text("x")))
+    shell2.ir_a(clave)
+    assert len(pedidos) == 1 and not ctxs, clave
+
 # Al volver al login se limpia el estado del usuario anterior
 shell2.mostrar_login = Shell.mostrar_login.__get__(shell2)
 shell2.poner_contador("pedidos_web", 3)

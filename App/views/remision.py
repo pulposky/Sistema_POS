@@ -354,19 +354,27 @@ def remision(contexto: Contexto) -> Seccion:
             actions=[
                 # Botón cancelar
                 ft.TextButton("Cancelar", on_click=cerrar_dialogo),
-                # Botón generar PDF (verde, con autofocus)
+                # Botón generar PDF (verde)
                 ft.Button(
                     "Generar PDF",
                     bgcolor=ft.Colors.GREEN,
                     color=ft.Colors.WHITE,
-                    on_click=generar,
-                    autofocus=True
+                    on_click=generar
                 )
             ],
             actions_alignment=ft.MainAxisAlignment.END
         )
 
-        # Enter genera la remisión porque "Generar PDF" tiene autofocus.
+        # Teclado del diálogo (lo enruta la carcasa): Esc cierra, Enter genera.
+        def teclado_dialogo(e):
+            if not dialog_remision.open:
+                return
+            if e.key == "Escape":
+                cerrar_dialogo()
+            elif e.key == "Enter":
+                generar()
+
+        dialog_remision.al_teclado = teclado_dialogo
 
         # Mostrar el diálogo como overlay
         pagina.overlay.append(dialog_remision)

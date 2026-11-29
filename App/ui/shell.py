@@ -33,6 +33,7 @@ ITEMS_MENU = [
     ("vender", "Vender", ft.Icons.POINT_OF_SALE, False),
     ("pedidos_web", "Pedidos web", ft.Icons.SHOPPING_BAG, False),
     ("facturas", "Facturas", ft.Icons.RECEIPT_LONG, False),
+    ("actualizar_facturas", "Actualizar facturas", ft.Icons.EDIT_NOTE, True),
     ("inventario", "Inventario", ft.Icons.INVENTORY_2, False),
     ("compras", "Compras", ft.Icons.SHOPPING_CART, False),
     ("remisiones", "Remisiones", ft.Icons.LOCAL_SHIPPING, False),
@@ -42,6 +43,8 @@ ITEMS_MENU = [
     ("salir", "Salir", ft.Icons.LOGOUT, False),
 ]
 _TEXTOS = {clave: texto for clave, texto, _, _ in ITEMS_MENU}
+# Claves que exigen administrador aunque no estén en el menú (nuevo_usuario)
+SOLO_ADMIN = {clave for clave, _, _, solo_admin in ITEMS_MENU if solo_admin} | {"nuevo_usuario"}
 
 
 def items_visibles(rol: str) -> list[tuple[str, bool]]:
@@ -103,7 +106,7 @@ class Shell:
             abrir_soporte(self.pagina)
             self._pintar()
             return
-        if dict(self._visibles).get(clave) and "admin" not in kw:
+        if clave in SOLO_ADMIN and not es_administrador(self.usuario.get("rol")) and "admin" not in kw:
             self.pedir_admin(lambda admin: self.ir_a(clave, admin=admin))
             return
         if clave not in self._fabricas:
