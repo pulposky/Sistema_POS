@@ -641,6 +641,10 @@ def eliminar_factura(id_venta):
 # GUARDAR FACTURA
 # =====================================================
 
+# Motivo del último guardar_factura fallido por stock (lo muestra Vender); None si no aplica
+ultimo_error_venta = None
+
+
 def guardar_factura(factura_datos, detalles):
     """
     Guarda una factura completa (venta) con todos sus detalles en una
@@ -663,6 +667,9 @@ def guardar_factura(factura_datos, detalles):
     Retorna:
         int o None: El ID de la venta creada, o None si ocurrió un error.
     """
+
+    global ultimo_error_venta
+    ultimo_error_venta = None
 
     # Conecta a la base de datos
     conexion = conectar()
@@ -784,6 +791,8 @@ def guardar_factura(factura_datos, detalles):
 
         # Imprime el error para depuración
         print(f"Error al guardar factura: {e}")
+        if isinstance(e, ValueError):  # falta de stock: texto pensado para el cajero
+            ultimo_error_venta = str(e)
 
         # Retorna None indicando fallo
         return None

@@ -39,6 +39,7 @@ from models.ventasModel import (
     entregar_pedido,
     resumen_pedido,
 )
+from models import ventasModel
 from utils.generarFactura import generar_factura_pdf, imprimir_factura_datos
 
 from datetime import datetime as _datetime
@@ -611,13 +612,9 @@ def confirmar_factura(pago, productos, cliente, usuario):
     if not id_factura:
         return None
 
-    # Genero automáticamente el PDF
-    # 'abrir=True' abre el PDF en el navegador después de generarlo
-    ruta_pdf = generar_factura_pdf(
-
-        id_factura=id_factura,
+    # Ticket con los datos en memoria (conserva presentación y desglose del pago mixto)
+    ticket = dict(
         cliente=cliente,
-        usuario=usuario,
         productos=list(productos),
         total=total_valor,
         metodo_pago=pago["metodo_pago"],
@@ -626,13 +623,66 @@ def confirmar_factura(pago, productos, cliente, usuario):
         efectivo=pago.get("efectivo", 0),
         transferencia=pago.get("transferencia", 0),
         notas_empresa=notas_empresa or None,
-        abrir=True,
     )
+    impreso, ruta_pdf = imprimir_o_ofrecer_pdf(id_factura, usuario, ticket)
+    if impreso:
+        # El PDF se archiva siempre, como antes; sin abrirlo
+        ruta_pdf = generar_factura_pdf(id_factura=id_factura, usuario=usuario, abrir=False, **ticket)
 
     return {
         "id_factura": id_factura,
         "ruta_pdf": ruta_pdf,
+        "impreso": impreso,
     }
+
+
+def ultimo_error_venta():
+    """Motivo del último guardado fallido (p. ej. "No hay stock suficiente de 'X'") o None."""
+    return ventasModel.ultimo_error_venta
+
+
+def producto_por_codigo_exacto(texto, encontrados):
+    """El único producto cuyo código es exactamente el texto (lector de barras), o None."""
+    texto = str(texto).strip()
+    exactos = [p for p in encontrados if str(p.get("codigo") or "").strip() == texto]
+    return exactos[0] if len(exactos) == 1 else None
+
+
+def _ticket_de_venta_guardada(id_venta):
+    """Datos del ticket leídos de la BD, para una venta ya guardada."""
+    datos = cargar_factura(id_venta)
+    if not datos:
+        return None
+    factura = datos["factura"]
+    envio, descuento = ajustes_venta_web(
+        factura, sum(float(p.get("subtotal", 0) or 0) for p in datos["productos"])
+    )
+    return dict(
+        cliente=datos["cliente"],
+        productos=datos["productos"],
+        total=factura.get("total", 0),
+        metodo_pago=factura.get("metodo_pago", ""),
+        dinero_recibido=factura.get("dinero_recibido", 0),
+        cambio=factura.get("cambio", 0),
+        notas_empresa=factura.get("notas_empresa") or None,
+        envio=envio,
+        descuento=descuento,
+    )
+
+
+def imprimir_o_ofrecer_pdf(id_venta, usuario, ticket=None):
+    """
+    Intenta imprimir el ticket; si no se puede, genera el PDF sin abrirlo.
+
+    ticket: datos de la venta recién hecha (los de imprimir_factura_datos);
+    sin él se leen de la BD. Devuelve (True, None) o (False, ruta_pdf).
+    """
+    ticket = ticket or _ticket_de_venta_guardada(id_venta)
+    if not ticket:
+        return False, None
+    if imprimir_factura_datos(id_factura=id_venta, usuario=usuario, **ticket):
+        return True, None
+    return False, generar_factura_pdf(id_factura=id_venta, usuario=usuario, abrir=False, **ticket)
 
 
 # ---------------------------------------------------
