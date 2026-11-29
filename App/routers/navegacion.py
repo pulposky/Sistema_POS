@@ -12,7 +12,6 @@ from views.remision import remision
 from views.comprar import compras_view
 from views.inventario import inventario
 from views.facturas import facturas
-from views.crearUsuario import nuevoUsuario
 from views.entradas import entradas_view
 from views.adminPanel import admin_panel_view
 
@@ -27,5 +26,3 @@ def registrar_secciones(shell):
     shell.registrar("remisiones", remision)
     shell.registrar("entradas", entradas_view)
     shell.registrar("admin", admin_panel_view)
-    # Sin ítem en el menú: se abre con contexto.ir_a(clave)
-    shell.registrar("nuevo_usuario", nuevoUsuario)

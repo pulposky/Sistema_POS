@@ -46,8 +46,8 @@ ITEMS_MENU = [
     ("salir", "Salir", ft.Icons.LOGOUT, False),
 ]
 _TEXTOS = {clave: texto for clave, texto, _, _ in ITEMS_MENU}
-# Claves que exigen administrador aunque no estén en el menú (nuevo_usuario)
-SOLO_ADMIN = {clave for clave, _, _, solo_admin in ITEMS_MENU if solo_admin} | {"nuevo_usuario"}
+# Claves que exigen administrador
+SOLO_ADMIN = {clave for clave, _, _, solo_admin in ITEMS_MENU if solo_admin}
 
 
 def items_visibles(rol: str) -> list[tuple[str, bool]]:

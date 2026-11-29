@@ -180,8 +180,8 @@ assert ctxs[0].admin == {"nombre": "Jefe", "rol": "admin"}
 # Facturas es una sola sección sin candado (editar pide la clave dentro); ya no hay "Actualizar facturas"
 assert "actualizar_facturas" not in [c for c, _ in items_visibles("admin")]
 assert dict(items_visibles("facturador"))["facturas"] is False
-# Una clave admin-only (menú o no) pide admin al facturador y no construye la sección
-for clave in ("entradas", "nuevo_usuario"):
+# Una clave admin-only pide admin al facturador y no construye la sección
+for clave in ("entradas",):
     ctxs.clear()
     pedidos.clear()
     shell2.registrar(clave, lambda ctx: ctxs.append(ctx) or Seccion(ft.Text("x")))

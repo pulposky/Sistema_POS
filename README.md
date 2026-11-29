@@ -3,7 +3,7 @@
 
 <p align="center">
   <a href="https://www.python.org/"><img src="https://img.shields.io/badge/Python-3.10%2B-blue.svg" alt="Python"></a>
-  <a href="https://flet.dev/"><img src="https://img.shields.io/badge/GUI-Flet%20v0.85-violet.svg" alt="Flet"></a>
+  <a href="https://flet.dev/"><img src="https://img.shields.io/badge/GUI-Flet%20v1.1.4-violet.svg" alt="Flet"></a>
   <a href="https://www.mysql.com/"><img src="https://img.shields.io/badge/Database-MySQL-orange.svg" alt="MySQL"></a>
   <a href="#-plataforma"><img src="https://img.shields.io/badge/Platform-Windows-0078D6.svg" alt="Windows"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-green.svg" alt="License MIT"></a>
@@ -62,7 +62,7 @@ inventario y los clientes se mantienen **sincronizados** entre el mostrador y la
 - 🌐 **Un solo inventario para web y tienda** — Las reservas del Marketplace se convierten en ventas presenciales con un clic.
 - 👥 **Multiusuario con roles** — Admin, Aprendiz y Consultas, con contraseñas **cifradas con bcrypt**.
 - 📊 **Reportes en Excel** — Exporta inventario y documentos filtrados con un solo atajo.
-- 🪟 **Multi-ventana** — Abre varias ventas o compras a la vez sin detener lo que estás haciendo.
+- 🪟 **Una sola ventana con menú lateral** — Vender, facturas, inventario, compras y más, sin ventanas aparte; las ventas, compras y remisiones en curso se dejan **en espera** (F4).
 - 🧩 **Fácil de desplegar** — Empaquétalo como un único `.exe` y llévalo a cualquier equipo.
 
 ---
@@ -75,7 +75,7 @@ inventario y los clientes se mantienen **sincronizados** entre el mostrador y la
 - Cálculo automático de **subtotal, descuento y total** en tiempo real.
 - Múltiples **métodos de pago**: Transferencia, Efectivo, Mixto y Crédito, con notas por empresa.
 - Generación de **PDF** y **ticket térmico** de la factura.
-- Consulta de facturas guardadas y navegación entre ellas (F6/F7), impresión y anulación con permisos.
+- Consulta de facturas guardadas y navegación entre ellas (sección Facturas), impresión y anulación con permisos.
 - **Entrega de apartados web** reservados en el Marketplace (F9).
 - Creación rápida de productos o clientes desde el mismo diálogo (F8).
 
@@ -91,7 +91,7 @@ inventario y los clientes se mantienen **sincronizados** entre el mostrador y la
 
 ### 📦 Inventario
 - **Stock calculado en tiempo real** (entradas + compras − ventas − remisiones).
-- Barra superior con usuario y hora, y recarga instantánea (F5).
+- Recarga instantánea (F5).
 - Exportación del informe completo a **Excel**.
 
 ### ➕ Entradas de inventario
@@ -109,13 +109,13 @@ inventario y los clientes se mantienen **sincronizados** entre el mostrador y la
 - Creación de usuarios con asignación de rol.
 - **Login con contraseña cifrada (bcrypt)** y control granular por rol.
 - **Acceso asistido para Aprendices:** los botones reservados al administrador
-  (Entradas, Nuevo Usuario y Actualizar Facturas) solicitan la **contraseña de un
+  (Entradas y Admin) solicitan la **contraseña de un
   administrador** antes de permitir el acceso.
 
 ### 🛡️ Panel de Administración
-- **Protegido con contraseña de administrador:** se abre desde el botón
-  **"Administración"** de la pantalla de bienvenida, que pide la clave de un
-  administrador antes de mostrarlo.
+- **Protegido con contraseña de administrador:** es la sección **Admin** del
+  menú lateral: el administrador entra directo y el facturador ve un candado
+  que pide la clave de un administrador.
 - **📊 Indicadores:** ventas y compras del día, remisiones, productos (activos
   y con stock bajo), clientes, proveedores, usuarios por rol y últimas ventas.
 - **👥 Usuarios:** crear, editar (nombre, login y rol), cambiar contraseñas y
@@ -127,8 +127,7 @@ inventario y los clientes se mantienen **sincronizados** entre el mostrador y la
 - **💾 Respaldo de la base de datos:** genera un archivo `.sql` con
   `mysqldump` (busca automáticamente la versión compatible con tu MySQL:
   Laragon, XAMPP o la indicada en la variable `MYSQLDUMP_PATH`).
-- Se cierra con **"Cerrar sesión"** (o `Esc`) y regresa a la pantalla de
-  bienvenida para que los cajeros inicien sesión normalmente.
+- Se sale con **"Salir"** del menú lateral, que vuelve al inicio de sesión.
 
 ---
 
@@ -151,7 +150,7 @@ transacciones presenciales.
 
 ```text
 Cliente reserva en la Web  →  Apartado (pendiente/confirmado)
-        →  Cajero abre "Apartado [F9]" en el POS
+        →  Cajero abre "Pedidos web [F9]" en el POS
         →  Se precarga el producto reservado
         →  Se factura: el apartado pasa a "entregado"
         →  Inventario sincronizado en ambos canales
@@ -194,41 +193,32 @@ Cliente reserva en la Web  →  Apartado (pendiente/confirmado)
 
 Pensado para operar sin soltar el teclado, como en una caja de supermercado.
 
-### Facturación (`F1`–`F9`)
+### Atajos globales
 
 | Tecla | Acción |
 | :---: | :--- |
-| `F1` | Buscar cliente |
-| `F2` | Facturar (confirmar venta) |
-| `F3` | Buscar producto |
-| `F4` | Nueva factura (1.ª vez limpia · 2.ª vez abre nueva ventana) |
-| `F5` | Borrar / anular factura |
-| `F6` / `F7` | Siguiente / anterior factura guardada |
-| `F8` | Crear producto o cliente |
-| `F9` | Entregar apartado web |
-| `Esc` | Volver al menú principal |
+| `Ctrl+1` … `Ctrl+7` | Ir a la sección 1 a 7 del menú lateral |
+| `Esc` | Cierra el diálogo abierto |
 
-### Compras y Remisiones
+### Vender, Compras y Remisiones
 
 | Tecla | Acción |
 | :---: | :--- |
-| `F1` | Buscar proveedor / cliente |
-| `F2` | Confirmar compra / generar remisión |
+| `F1` | Cliente (proveedor en Compras) |
+| `F2` | Cobrar / confirmar compra o remisión |
 | `F3` | Buscar producto |
-| `F4` | Nuevo documento (o abrir en ventana nueva) |
-| `F5` | Borrar / anular documento |
-| `F6` / `F7` | Siguiente / anterior documento guardado |
-| `F8` | Crear producto, proveedor o cliente |
+| `F4` | Documentos en espera |
+| `F5` | Borrar |
+| `F6` / `F7` | Ir a Facturas |
+| `F8` | Crear cliente (o proveedor / producto) |
+| `F9` | Ir a Pedidos web |
 
-### Inventario y Consultas
+### Inventario y Facturas
 
 | Tecla | Acción |
 | :---: | :--- |
 | `F5` | Recargar la lista |
-| `F2` | Exportar a Excel (en Consultar Facturas) |
-| `Esc` | Volver al menú principal |
-
-> En el menú y las pantallas de bienvenida también puedes navegar con `↑` / `↓`.
+| `F2` | Exportar a Excel (en Facturas) |
 
 ---
 
@@ -237,7 +227,7 @@ Pensado para operar sin soltar el teclado, como en una caja de supermercado.
 | Componente | Tecnología |
 | :--- | :--- |
 | Lenguaje | **Python 3.10+** |
-| Interfaz de escritorio | **Flet 0.85** |
+| Interfaz de escritorio | **Flet 1.1.4** |
 | Base de datos | **MySQL** (`mysql-connector-python`) |
 | Seguridad | **bcrypt** (contraseñas cifradas) |
 | PDF de recibos (58 mm) | **ReportLab** + **Pillow** |
@@ -375,7 +365,7 @@ Proyecto/
 
 ## 📚 Manuales
 
-Desde la pantalla de bienvenida, el botón **"Soporte"** permite descargar:
+Desde la sección **"Soporte"** del menú lateral permite descargar:
 
 - 📘 **Manual de Usuario** (`App/docs/Manual_de_Usuario_Sistema_POS.pdf`)
 - 📗 **Manual Técnico** (`App/docs/Manual_Tecnico.pdf`)
