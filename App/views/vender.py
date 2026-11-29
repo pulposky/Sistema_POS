@@ -20,6 +20,7 @@ from controllers import ventasController as ventas_controller
 from controllers.esperaController import DocumentosEnEspera
 from models.ventasModel import buscar_producto as buscar_productos_bd
 from ui.componentes import aviso, aviso_pdf, boton_accion, confirmar
+from ui.componentes import celda_editable as celda_comun
 from ui.shell import Seccion, Contexto
 from utils.buscarCliente import buscar_cliente_view
 from utils.buscarProducto import buscar_producto_view
@@ -113,33 +114,10 @@ def vender(contexto: Contexto) -> Seccion:
         ))
 
     def celda_editable(producto, valor, aplicar, minimo_exclusivo):
-        """Campo numérico de la fila; se aplica solo con Enter, como antes."""
-        def fijar():
-            if campo.data:  # ya aplicado; la fila se redibujó
-                return
-            numero = ventas_controller.numero_valido(campo.value, minimo_exclusivo)
-            if numero is None:
-                aviso(pagina, f"Valor no válido para {producto.get('nombre', 'el producto')}.", "error")
-                campo.value = str(valor)
-                pagina.update()
-                return
-            campo.data = True
-            aplicar(producto, numero)
+        def despues():
             pintar()
             pagina.run_task(enfocar_buscador)  # siguiente producto
-
-        def soltar():
-            # Sin Enter no se aplica: el campo vuelve a mostrar lo que se cobra.
-            # Solo cambia este campo; redibujar la tabla aquí rompería el clic que quitó el foco.
-            if campo.data or (campo.value or "").strip() == str(valor):
-                return
-            campo.value = str(valor)
-            pagina.update()
-            aviso(pagina, "Presiona Enter para aplicar el cambio.", "info")
-
-        campo = ft.TextField(value=str(valor), width=90, dense=True,
-                             on_submit=lambda e: fijar(), on_blur=lambda e: soltar())
-        return ft.DataCell(campo)
+        return celda_comun(pagina, producto, valor, aplicar, minimo_exclusivo, despues)
 
     def celda_acciones(producto, indice):
         controles = []

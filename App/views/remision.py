@@ -15,9 +15,8 @@ F5 borrar, F6/F7 consultar, F8 crear producto/cliente.
 import flet as ft
 
 from controllers import remisionController as remision_controller
-from controllers import ventasController as ventas_controller
 from controllers.esperaController import DocumentosEnEspera
-from ui.componentes import aviso, boton_accion, confirmar
+from ui.componentes import aviso, boton_accion, celda_editable, confirmar
 from ui.shell import Seccion, Contexto
 from utils.buscarCliente import buscar_cliente_view
 from utils.buscarProducto import buscar_producto_view
@@ -72,37 +71,12 @@ def remision(contexto: Contexto) -> Seccion:
     )
 
     # ---------------- PINTAR ----------------
-    def celda_cantidad(producto, valor):
-        """Campo numérico de la fila; se aplica solo con Enter."""
-        def fijar():
-            if campo.data:  # ya aplicado; la fila se redibujó
-                return
-            numero = ventas_controller.numero_valido(campo.value, 0)
-            if numero is None:
-                aviso(pagina, f"Cantidad no válida para {producto.get('nombre', 'el producto')}.", "error")
-                campo.value = str(valor)
-                pagina.update()
-                return
-            campo.data = True
-            remision_controller.actualizar_cantidad_producto_remision(producto, numero)
-            pintar()
-
-        def soltar():
-            # Sin Enter no se aplica: el campo vuelve a mostrar lo que se genera
-            if campo.data or (campo.value or "").strip() == str(valor):
-                return
-            campo.value = str(valor)
-            pagina.update()
-            aviso(pagina, "Presiona Enter para aplicar el cambio.", "info")
-
-        campo = ft.TextField(value=str(valor), width=90, dense=True,
-                             on_submit=lambda e: fijar(), on_blur=lambda e: soltar())
-        return ft.DataCell(campo)
-
     def fila(p, i, editable):
         cantidad = remision_controller.formatear_cantidad(p.get("cantidad", 1))
         if editable:
-            c_cantidad = celda_cantidad(p, cantidad)
+            c_cantidad = celda_editable(pagina, p, cantidad,
+                                        remision_controller.actualizar_cantidad_producto_remision, 0, pintar,
+                                        invalido="Cantidad no válida")
             c_quitar = ft.DataCell(ft.IconButton(icon=ft.Icons.CLOSE, icon_color=ft.Colors.RED,
                                                  tooltip="Quitar línea", on_click=lambda e, i=i: quitar_linea(i)))
         else:

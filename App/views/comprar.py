@@ -15,9 +15,8 @@ F5 borrar/anular, F6/F7 consultar, F8 crear producto/proveedor.
 import flet as ft
 
 from controllers import comprasController as compras_controller
-from controllers import ventasController as ventas_controller
 from controllers.esperaController import DocumentosEnEspera
-from ui.componentes import aviso, boton_accion, confirmar
+from ui.componentes import aviso, boton_accion, celda_editable, confirmar
 from ui.shell import Seccion, Contexto
 from utils.buscarProducto import buscar_producto_view
 from utils.buscarProveedor import buscar_proveedor_view
@@ -66,39 +65,14 @@ def compras_view(contexto: Contexto) -> Seccion:
     )
 
     # ---------------- PINTAR ----------------
-    def celda_editable(producto, valor, aplicar, minimo_exclusivo):
-        """Campo numérico de la fila; se aplica solo con Enter."""
-        def fijar():
-            if campo.data:  # ya aplicado; la fila se redibujó
-                return
-            numero = ventas_controller.numero_valido(campo.value, minimo_exclusivo)
-            if numero is None:
-                aviso(pagina, f"Valor no válido para {producto.get('nombre', 'el producto')}.", "error")
-                campo.value = str(valor)
-                pagina.update()
-                return
-            campo.data = True
-            aplicar(producto, numero)
-            pintar()
-
-        def soltar():
-            # Sin Enter no se aplica: el campo vuelve a mostrar lo que se guarda
-            if campo.data or (campo.value or "").strip() == str(valor):
-                return
-            campo.value = str(valor)
-            pagina.update()
-            aviso(pagina, "Presiona Enter para aplicar el cambio.", "info")
-
-        campo = ft.TextField(value=str(valor), width=90, dense=True,
-                             on_submit=lambda e: fijar(), on_blur=lambda e: soltar())
-        return ft.DataCell(campo)
-
     def fila(p, i, editable):
         cantidad = compras_controller.formatear_cantidad(p["cantidad"])
         descuento = float(p.get("descuento", 0))
         if editable:
-            c_cantidad = celda_editable(p, cantidad, compras_controller.actualizar_cantidad_producto_compra, 0)
-            c_descuento = celda_editable(p, f"{descuento:g}", compras_controller.actualizar_descuento_producto_compra, None)
+            c_cantidad = celda_editable(pagina, p, cantidad,
+                                        compras_controller.actualizar_cantidad_producto_compra, 0, pintar)
+            c_descuento = celda_editable(pagina, p, f"{descuento:g}",
+                                         compras_controller.actualizar_descuento_producto_compra, None, pintar)
             c_quitar = ft.DataCell(ft.IconButton(icon=ft.Icons.CLOSE, icon_color=ft.Colors.RED,
                                                  tooltip="Quitar línea", on_click=lambda e, i=i: quitar_linea(i)))
         else:

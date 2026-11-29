@@ -54,4 +54,20 @@ assert len(pag.overlay) == 2 and pag.overlay[1].open
 aviso_pdf(pag, "No se imprimió", "x.pdf")
 assert pag.overlay[2].action.label == "Abrir PDF"
 
+# Celda editable: solo Enter aplica; nan/inf y lo que no supera el mínimo se rechazan; blur restaura
+from ui.componentes import celda_editable
+prod, hechos = {"nombre": "Abono", "cantidad": 1}, []
+aplicar = lambda p, n: p.__setitem__("cantidad", n)
+c = celda_editable(pag, prod, "1", aplicar, 0, lambda: hechos.append(1), invalido="Cantidad no válida").content
+for malo in ("nan", "inf", "0", "abc"):
+    c.value = malo; c.on_submit(None)
+    assert prod["cantidad"] == 1 and not hechos and c.value == "1", malo
+assert "Cantidad no válida para Abono" in pag.overlay[-1].content.value
+c.value = "5"; c.on_blur(None)  # sin Enter: vuelve al valor y avisa, no aplica
+assert prod["cantidad"] == 1 and c.value == "1" and "Enter" in pag.overlay[-1].content.value
+c.value = "2,5"; c.on_submit(None); c.on_submit(None)  # aplica una sola vez
+assert prod["cantidad"] == 2.5 and hechos == [1]
+c.value = "9"; c.on_blur(None)  # ya aplicada: la fila se redibuja, el blur no hace nada
+assert prod["cantidad"] == 2.5 and c.value == "9"
+
 print("OK")

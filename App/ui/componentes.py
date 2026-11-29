@@ -53,3 +53,36 @@ def confirmar(pagina: ft.Page, mensaje: str, al_responder: Callable[[bool], None
     pagina.overlay.append(dialogo)
     dialogo.open = True
     pagina.update()
+
+
+def celda_editable(pagina: ft.Page, producto: dict, valor, aplicar: Callable[[dict, float], None],
+                   minimo_exclusivo: float | None, despues: Callable[[], None],
+                   invalido: str = "Valor no válido") -> ft.DataCell:
+    """Celda numérica de una fila: solo Enter aplica (aplicar y luego despues, p. ej. redibujar)."""
+    from controllers.ventasController import numero_valido
+
+    def fijar():
+        if campo.data:  # ya aplicado; la fila se redibujó
+            return
+        numero = numero_valido(campo.value, minimo_exclusivo)
+        if numero is None:
+            aviso(pagina, f"{invalido} para {producto.get('nombre', 'el producto')}.", "error")
+            campo.value = str(valor)
+            pagina.update()
+            return
+        campo.data = True
+        aplicar(producto, numero)
+        despues()
+
+    def soltar():
+        # Sin Enter no se aplica: el campo vuelve a mostrar lo que se cobra.
+        # Solo cambia este campo; redibujar la tabla aquí rompería el clic que quitó el foco.
+        if campo.data or (campo.value or "").strip() == str(valor):
+            return
+        campo.value = str(valor)
+        pagina.update()
+        aviso(pagina, "Presiona Enter para aplicar el cambio.", "info")
+
+    campo = ft.TextField(value=str(valor), width=90, dense=True,
+                         on_submit=lambda e: fijar(), on_blur=lambda e: soltar())
+    return ft.DataCell(campo)
