@@ -60,7 +60,7 @@ inventario y los clientes se mantienen **sincronizados** entre el mostrador y la
 - 📦 **Inventario siempre exacto** — El stock se calcula en tiempo real sumando entradas y compras y restando ventas y remisiones.
 - 🧾 **Documentos profesionales** — Facturas, comprobantes de compra y remisiones en **PDF de 58 mm** y **ticket térmico** para impresoras de recibos.
 - 🌐 **Un solo inventario para web y tienda** — Las reservas del Marketplace se convierten en ventas presenciales con un clic.
-- 👥 **Multiusuario con roles** — Admin, Aprendiz y Consultas, con contraseñas **cifradas con bcrypt**.
+- 👥 **Multiusuario con roles** — Administrador y Facturador, con contraseñas **cifradas con bcrypt**.
 - 📊 **Reportes en Excel** — Exporta inventario y documentos filtrados con un solo atajo.
 - 🪟 **Una sola ventana con menú lateral** — Vender, facturas, inventario, compras y más, sin ventanas aparte; las ventas, compras y remisiones en curso se dejan **en espera** (F4).
 - 🧩 **Fácil de desplegar** — Empaquétalo como un único `.exe` y llévalo a cualquier equipo.
@@ -180,12 +180,11 @@ Cliente reserva en la Web  →  Apartado (pendiente/confirmado)
 
 | Rol | Acceso |
 | :--- | :--- |
-| **Admin / Administrador** | Acceso total: facturación, compras, remisiones, inventario, entradas, usuarios, consultas y actualización de documentos. |
-| **Aprendiz** | Facturación, compras, remisiones, inventario y consultas. Las funciones exclusivas del admin (Entradas, Nuevo Usuario y Actualizar Facturas) piden la **contraseña de un administrador** para entrar. No puede anular documentos. |
-| **Consultas** | Solo la pantalla de **Consultar Facturas**; el resto de módulos queda bloqueado. |
+| **Admin / Administrador** | Acceso total: vender, facturas (incluida la edición), pedidos web, inventario, compras, remisiones, entradas y la sección Admin (indicadores, usuarios, productos y respaldo). |
+| **Facturador** | Vender, pedidos web, facturas, inventario, compras y remisiones. Entradas y Admin (menú con candado) y la edición de facturas piden la **contraseña de un administrador**. |
 
 > 🔐 La contraseña se valida con **bcrypt** contra la de cualquier usuario administrador
-> registrado, y se solicita **cada vez** que el Aprendiz intenta abrir una función restringida.
+> registrado, y se solicita **cada vez** que el Facturador intenta abrir una función restringida.
 
 ---
 
@@ -200,18 +199,42 @@ Pensado para operar sin soltar el teclado, como en una caja de supermercado.
 | `Ctrl+1` … `Ctrl+7` | Ir a la sección 1 a 7 del menú lateral |
 | `Esc` | Cierra el diálogo abierto |
 
-### Vender, Compras y Remisiones
+### Vender
 
 | Tecla | Acción |
 | :---: | :--- |
-| `F1` | Cliente (proveedor en Compras) |
-| `F2` | Cobrar / confirmar compra o remisión |
+| `F1` | Buscar cliente |
+| `F2` | Cobrar |
 | `F3` | Buscar producto |
-| `F4` | Documentos en espera |
-| `F5` | Borrar |
+| `F4` | Venta en espera |
+| `F5` | Borrar venta |
 | `F6` / `F7` | Ir a Facturas |
-| `F8` | Crear cliente (o proveedor / producto) |
+| `F8` | Crear producto o cliente |
 | `F9` | Ir a Pedidos web |
+
+### Compras
+
+| Tecla | Acción |
+| :---: | :--- |
+| `F1` | Buscar proveedor |
+| `F2` | Guardar la compra |
+| `F3` | Buscar producto |
+| `F4` | Compra en espera |
+| `F5` | Borrar / anular |
+| `F6` / `F7` | Siguiente / anterior compra guardada |
+| `F8` | Crear producto o proveedor |
+
+### Remisiones
+
+| Tecla | Acción |
+| :---: | :--- |
+| `F1` | Buscar cliente |
+| `F2` | Generar la remisión |
+| `F3` | Buscar producto |
+| `F4` | Remisión en espera |
+| `F5` | Borrar / anular |
+| `F6` / `F7` | Siguiente / anterior remisión guardada |
+| `F8` | Crear producto o cliente |
 
 ### Inventario y Facturas
 
@@ -382,7 +405,7 @@ Desde la sección **"Soporte"** del menú lateral permite descargar:
 | `Puerto 3306 en uso` | Laragon y XAMPP corriendo a la vez | Detén uno de los dos; solo puede haber un MySQL en el puerto 3306. |
 | `Script Execution Disabled` (PowerShell) | Política de ejecución restringida | `Set-ExecutionPolicy Unrestricted -Scope Process` y reactiva el entorno. |
 | `ModuleNotFoundError: No module named 'flet'` | Entorno virtual inactivo o sin dependencias | Activa el entorno (`.\.venv\Scripts\Activate.ps1`) y corre `pip install -r App/requirements.txt`. |
-| El Aprendiz no puede abrir Entradas / Nuevo Usuario / Actualizar Facturas | Funciones reservadas al admin | Ingresa la **contraseña de un administrador** cuando el sistema la solicite. |
+| El Facturador no puede abrir Entradas / Admin ni editar facturas | Funciones reservadas al admin | Ingresa la **contraseña de un administrador** cuando el sistema la solicite. |
 
 ---
 
