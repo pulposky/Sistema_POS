@@ -89,7 +89,7 @@ assert otros == ["web"]
 
 # salir con puede_salir que avisa: no vuelve al login hasta confirmar
 logins = []
-shell.mostrar_login = lambda: logins.append(1)
+shell.mostrar_login = lambda: (logins.append(1), shell._secciones.clear())
 respuestas = []
 import ui.shell as modulo_shell
 modulo_shell.confirmar = lambda pag, msg, al_responder: respuestas.append((msg, al_responder))
@@ -103,5 +103,54 @@ assert logins == [1]
 # Al salir se borran las secciones: volver a entrar construye otra vez
 shell.entrar({"nombre": "Ana", "rol": "admin"})
 assert len(fabricas) == 2
+
+
+# Un diálogo con su propio teclado lo recibe todo (incluido Esc); la sección no
+propias = []
+dialogo2 = ft.AlertDialog(title=ft.Text("y"))
+dialogo2.al_teclado = lambda e: propias.append(e.key)
+pagina.overlay.append(dialogo2)
+dialogo2.open = True
+n_teclas = len(teclas)
+pagina.on_keyboard_event(tecla("Enter"))
+pagina.on_keyboard_event(tecla("Escape"))
+assert propias == ["Enter", "Escape"] and dialogo2.open is True and len(teclas) == n_teclas
+dialogo2.open = False
+
+# Un manejador asíncrono se lanza como tarea de la página
+tareas = []
+pagina.run_task = lambda fn, *a: tareas.append(fn)
+dialogo3 = ft.AlertDialog(title=ft.Text("z"))
+
+
+async def _asincrono(e):
+    return True
+
+
+dialogo3.al_teclado = _asincrono
+pagina.overlay.append(dialogo3)
+dialogo3.open = True
+pagina.on_keyboard_event(tecla("Enter"))
+assert len(tareas) == 1
+dialogo3.open = False
+
+# Un ítem con candado pasa el admin desbloqueado a la fábrica por el Contexto
+ctxs = []
+shell2 = Shell(PaginaFalsa())
+shell2.registrar("entradas", lambda ctx: ctxs.append(ctx) or Seccion(ft.Text("e")))
+shell2.entrar({"nombre": "Fer", "rol": "facturador"}, "vender")
+pedidos = []
+shell2.pedir_admin = lambda cb: pedidos.append(cb)
+shell2.ir_a("entradas")
+assert len(pedidos) == 1 and not ctxs
+pedidos[0]({"nombre": "Jefe", "rol": "admin"})
+assert ctxs[0].admin == {"nombre": "Jefe", "rol": "admin"}
+
+# Al volver al login se limpia el estado del usuario anterior
+shell2.mostrar_login = Shell.mostrar_login.__get__(shell2)
+shell2.poner_contador("pedidos_web", 3)
+shell2.pagina.add = lambda *c: None
+shell2.mostrar_login()
+assert shell2._secciones == {} and shell2._contadores == {}
 
 print("OK")

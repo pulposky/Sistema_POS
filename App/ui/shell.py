@@ -1,6 +1,7 @@
 """Carcasa del POS: una sola ventana con login, menú lateral y un teclado central."""
 
-from dataclasses import dataclass
+import inspect
+from dataclasses import dataclass, replace
 from typing import Callable
 
 import flet as ft
@@ -24,6 +25,7 @@ class Contexto:
     usuario: dict
     ir_a: Callable[..., None]
     pedir_admin: Callable[[Callable[[dict], None]], None]
+    admin: dict | None = None  # administrador que desbloqueó la sección (si hubo candado)
 
 
 # (clave, texto, icono, solo_admin)
@@ -55,7 +57,6 @@ class Shell:
     def __init__(self, pagina):
         self.pagina = pagina
         self.usuario = None
-        self.kw = {}  # argumentos del último ir_a (ej. admin=... tras desbloquear)
         self._fabricas = {}
         self._secciones = {}
         self._activa = None
@@ -73,6 +74,8 @@ class Shell:
         from views.login import login_view
         self.usuario = None
         self._clave_activa = None
+        self._secciones.clear()
+        self._contadores.clear()
         self._activa = login_view(self.pagina, self.entrar)
         self.pagina.on_keyboard_event = self._teclado
         self.pagina.clean()
@@ -95,6 +98,11 @@ class Shell:
         if clave == "salir":
             self.salir()
             return
+        if clave == "soporte":  # no es una sección: abre un diálogo
+            from ui.soporte import abrir_soporte
+            abrir_soporte(self.pagina)
+            self._pintar()
+            return
         if dict(self._visibles).get(clave) and "admin" not in kw:
             self.pedir_admin(lambda admin: self.ir_a(clave, admin=admin))
             return
@@ -102,14 +110,20 @@ class Shell:
             aviso(self.pagina, f"{_TEXTOS.get(clave, clave)}: próximamente", "info")
             self._pintar()
             return
-        self.kw = kw
         if clave not in self._secciones:
-            self._secciones[clave] = self._fabricas[clave](self._ctx)
+            ctx = replace(self._ctx, admin=kw["admin"]) if kw.get("admin") else self._ctx
+            self._secciones[clave] = self._fabricas[clave](ctx)
         self._clave_activa = clave
         self._activa = self._secciones[clave]
         self._pintar()
         if self._activa.al_mostrar:
             self._activa.al_mostrar()
+
+    def obtener(self, clave) -> Seccion:
+        """La sección ya construida de esa clave (la construye si aún no existe)."""
+        if clave not in self._secciones:
+            self._secciones[clave] = self._fabricas[clave](self._ctx)
+        return self._secciones[clave]
 
     def poner_contador(self, clave, n: int | None):
         self._contadores[clave] = n
@@ -122,6 +136,8 @@ class Shell:
         def respuesta(admin):
             if admin:
                 al_autorizar(admin)
+            else:
+                self._pintar()  # el riel vuelve a marcar la sección actual
 
         dialogo = solicitar_password_admin(self.pagina, respuesta)
         self.pagina.overlay.append(dialogo)
@@ -133,7 +149,6 @@ class Shell:
 
         def cerrar(si=True):
             if si:
-                self._secciones.clear()
                 self.mostrar_login()
             else:
                 self._pintar()
@@ -145,7 +160,7 @@ class Shell:
 
     # ---------- Ventana ----------
     def montar(self):
-        """(Re)arma el menú y el área de contenido; también al volver de una vista vieja."""
+        """(Re)arma el menú y el área de contenido."""
         self.pagina.window.maximized = True
         self.pagina.on_keyboard_event = self._teclado
         self.pagina.horizontal_alignment = ft.CrossAxisAlignment.START
@@ -182,7 +197,8 @@ class Shell:
 
     # ---------- Teclado ----------
     def _dialogo_abierto(self):
-        for control in list(self.pagina.overlay) + [getattr(self.pagina, "dialog", None)]:
+        # El último agregado al overlay es el que está encima
+        for control in [getattr(self.pagina, "dialog", None)] + list(reversed(self.pagina.overlay)):
             if isinstance(control, ft.AlertDialog) and control.open:
                 return control
         return None
@@ -190,7 +206,11 @@ class Shell:
     def _teclado(self, e):
         dialogo = self._dialogo_abierto()
         if dialogo:
-            if e.key == "Escape":
+            # Un diálogo con su propio teclado (Enter, flechas, cancelar con Esc) lo recibe todo
+            propio = getattr(dialogo, "al_teclado", None)
+            if propio:
+                self._ejecutar(propio, e)
+            elif e.key == "Escape":
                 dialogo.open = False
                 self.pagina.update()
             return
@@ -198,4 +218,12 @@ class Shell:
             self.ir_a(self._visibles[int(e.key) - 1][0])
             return
         if self._activa and self._activa.al_teclado:
-            self._activa.al_teclado(e)
+            self._ejecutar(self._activa.al_teclado, e)
+
+    def _ejecutar(self, manejador, e):
+        """Llama al manejador; si es asíncrono lo lanza como tarea de la página."""
+        resultado = manejador(e)
+        if inspect.iscoroutine(resultado):
+            async def esperar():
+                await resultado
+            self.pagina.run_task(esperar)

@@ -33,7 +33,7 @@ def login_view(pagina: ft.Page, al_entrar) -> Seccion:
         """Valida credenciales y navega al menú si son correctas."""
         if usuario.value == "" and password.value == "":
             # Ambos campos vacíos: muestro advertencia en naranja
-            mensaje.value = "Por favor, ingrese su usuario y contraseña."
+            mensaje.value = "Ingresa tu usuario y contraseña."
             mensaje.color = "orange"
         else:
             # Si las credenciales son correctas navego al menu

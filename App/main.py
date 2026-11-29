@@ -20,7 +20,7 @@ import flet as ft
 
 # Punto de entrada principal del sistema.
 # Aquí se inicia la aplicación y se define el comportamiento inicial de la ventana.
-from routers.navegacion import registrar_vistas_viejas
+from routers.navegacion import registrar_secciones
 
 # ---------------- BASE DE DATOS ----------------
 from database.bd import conectar
@@ -78,7 +78,7 @@ def main(pagina: ft.Page):
 
     # La carcasa pone el tema, maximiza y lleva el teclado central
     shell = Shell(pagina)
-    registrar_vistas_viejas(pagina, shell)
+    registrar_secciones(shell)
     iniciar = shell.mostrar_login
 
     # Leo la vista que se debe abrir desde la nueva instancia

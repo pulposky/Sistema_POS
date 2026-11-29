@@ -1,1 +1,1 @@
-from .navegacion import configurar_rutas
+from .navegacion import registrar_secciones
