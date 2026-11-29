@@ -3,37 +3,29 @@ Vista para crear nuevos usuarios del sistema POS.
 
 Muestra un formulario con campos de nombre, usuario, contraseña y rol.
 La contraseña se solicita para todos los roles disponibles. Solo los usuarios
-con rol Admin o Administrador pueden acceder a esta vista (el acceso se
-controla desde el menú principal).
-
-El usuario creador se obtiene del parámetro 'usuario' que se pasa desde el menú.
-
-Navegación:
-    ir_a_menu(usuario) -> Vuelve al menú principal tras guardar o cancelar.
+con rol Admin o Administrador (o con un administrador desbloqueado en
+contexto.admin) pueden usar esta vista. Tras guardar o cancelar vuelve a Vender.
 """
 
 import flet as ft
 from controllers import usuarioController
 from utils.notificaciones import mostrar_notificacion
 from utils.roles import es_administrador
+from ui.shell import Seccion, Contexto
 # Vista para crear usuarios desde la interfaz del sistema.
 
-def nuevoUsuario(pagina, ir_a_inicio, ir_a_menu, usuario, admin_authorized=False):
+def nuevoUsuario(contexto: Contexto) -> Seccion:
     """
     Renderiza el formulario de creación de usuarios.
 
     Parámetros:
-        pagina      -> Instancia de la página Flet.
-        ir_a_inicio -> Callback para navegar a la pantalla de bienvenida (no usado aquí).
-        ir_a_menu   -> Callback para volver al menú principal.
-        usuario     -> Diccionario del usuario logueado actualmente.
+        contexto -> Página, usuario logueado, administrador desbloqueado y navegación.
     """
-    # Limpio la pantalla
-    pagina.clean()
+    pagina = contexto.pagina
+    usuario = contexto.usuario
 
-    if not es_administrador(usuario.get("rol")) and not admin_authorized:
-        ir_a_menu(usuario)
-        return
+    if not es_administrador(usuario.get("rol")) and not contexto.admin:
+        return Seccion(contenido=ft.Text("No tienes permiso para crear usuarios."))
 
     # ---------------- FUNCIONES ----------------
 
@@ -54,15 +46,15 @@ def nuevoUsuario(pagina, ir_a_inicio, ir_a_menu, usuario, admin_authorized=False
                 nombre.value.strip(), usuario_field.value.strip(), password.value, rol.value
             )
             mostrar_notificacion(pagina, f"Usuario #{id_usuario} creado correctamente.")
-            # Vuelvo al menú principal pasando los datos del usuario logueado
-            ir_a_menu(usuario)
+            nombre.value = usuario_field.value = password.value = ""
+            contexto.ir_a("vender")
         except Exception as error:
             print(f"Error al crear usuario: {error}")
             mostrar_notificacion(pagina, "No fue posible crear el usuario.", error=True)
 
     def cancelar(e):
         """Cancela la creación y vuelve al menú sin guardar cambios."""
-        ir_a_menu(usuario)  # Regresar al menú sin guardar
+        contexto.ir_a("vender")  # Regresar sin guardar
 
     # ---------------- CAMPOS DE TEXTO ----------------
 
@@ -110,7 +102,7 @@ def nuevoUsuario(pagina, ir_a_inicio, ir_a_menu, usuario, admin_authorized=False
     # ---------------- DISEÑO DE LA PANTALLA ----------------
     # Formulario vertical centrado con todos los campos y botones de acción
     # Los botones se colocan en una Row centrada para que aparezcan lado a lado
-    pagina.add(
+    contenido = (
         ft.Column(
             [
                 ft.Text("Crear Nuevo Usuario", style=ft.TextStyle(size=20, weight="bold")),
@@ -125,3 +117,5 @@ def nuevoUsuario(pagina, ir_a_inicio, ir_a_menu, usuario, admin_authorized=False
             spacing=20,
         )
     )
+
+    return Seccion(contenido=contenido)

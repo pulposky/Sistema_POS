@@ -13,12 +13,6 @@ Características principales:
   - Para REMISIONES: muestra campo de tipo de remisión y oculta precios.
   - La tabla permite editar cantidades y precios línea por línea, o eliminar líneas.
   - Se pueden agregar nuevos productos al documento.
-
-Atajos de teclado:
-    Escape -> Vuelve al menú principal.
-
-Navegación:
-    ir_a_menu(usuario) -> Vuelve al menú principal.
 """
 
 from datetime import datetime
@@ -29,23 +23,18 @@ from utils.buscarProducto import buscar_producto_view
 from utils.buscarCliente import buscar_cliente_view
 from utils.buscarProveedor import buscar_proveedor_view
 from utils.notificaciones import mostrar_notificacion
+from ui.shell import Seccion, Contexto
 
 
-def actualizar_facturas_view(pagina: ft.Page, ir_a_menu, usuario):
+def actualizar_facturas_view(contexto: Contexto) -> Seccion:
     """
     Renderiza la vista de actualización de documentos (facturas).
 
     Parámetros:
-        pagina    -> Instancia de la página Flet.
-        ir_a_menu -> Callback para volver al menú principal.
-        usuario   -> Diccionario con datos del usuario logueado.
+        contexto -> Página, usuario logueado y navegación de la carcasa.
     """
-    # Limpio la pantalla
-    pagina.clean()
-
-    # Configuro el tamaño de la ventana
-    pagina.window.width = 1280
-    pagina.window.height = 780
+    pagina = contexto.pagina
+    usuario = contexto.usuario
 
     # ================== ESTADO ==================
 
@@ -386,11 +375,11 @@ def actualizar_facturas_view(pagina: ft.Page, ir_a_menu, usuario):
     #   6. Campo de notas
     #   7. Fila de botones de acción (agregar producto, guardar)
     #   8. Tabla de productos con scroll
-    pagina.add(ft.Column([
+    contenido = (ft.Column([
         # Fila superior: título, usuario y botón de volver
         ft.Row([ft.Text("Actualizar documentos", size=22, weight="bold"),
                 ft.Text(f"Usuario: {usuario.get('usuario', '')}"),
-                ft.Button("Volver", on_click=lambda _: ir_a_menu(usuario))],
+                ft.Button("Volver a Vender", on_click=lambda _: contexto.ir_a("vender"))],
                alignment=ft.MainAxisAlignment.SPACE_BETWEEN),
         ft.Divider(),
         # Fila de selección: tipo de documento, número y botón de carga
@@ -411,8 +400,4 @@ def actualizar_facturas_view(pagina: ft.Page, ir_a_menu, usuario):
     # Cuando cambia el tipo de documento, actualizo la visibilidad de los campos
     tipo.on_change = lambda _: actualizar_campos_tipo()
 
-    # Atajo de teclado: Escape vuelve al menú principal
-    pagina.on_keyboard_event = lambda e: ir_a_menu(usuario) if e.key == "Escape" else None
-
-    # Refresco la pantalla
-    pagina.update()
+    return Seccion(contenido=contenido)

@@ -13,12 +13,8 @@ Esta vista tiene un diseño de pantalla completa con barra superior (header)
 que muestra información del sistema, usuario y hora actualizándose en tiempo real.
 
 Atajos de teclado:
-    Escape -> Vuelve al menú principal.
     F2     -> Genera un informe Excel con los datos actuales de la tabla.
     F5     -> Recarga la lista de documentos.
-
-Navegación:
-    ir_a_menu(usuario) -> Vuelve al menú principal.
 """
 
 # VISTA PARA CONSULTA DE FACTURAS
@@ -33,30 +29,19 @@ from controllers.facturasController import (
 )
 from utils.InformeExcel import crear_informe_tabla
 from utils.tablaDocumentos import pintar_documentos
+from ui.shell import Seccion, Contexto
 
 
-def consultarFacturas(pagina: ft.Page, ir_a_main, ir_a_menu, usuario):
+def consultarFacturas(contexto: Contexto) -> Seccion:
     """
     Renderiza la vista de consulta de facturas con filtros avanzados.
 
     Parámetros:
-        pagina     -> Instancia de la página Flet.
-        ir_a_main  -> Callback para ir a la pantalla de bienvenida (no usado directamente).
-        ir_a_menu  -> Callback para volver al menú principal.
-        usuario    -> Diccionario con datos del usuario logueado.
+        contexto   -> Página, usuario logueado y navegación de la carcasa.
     """
+    pagina = contexto.pagina
+    usuario = contexto.usuario
     print(f"Usuario en consulta facturas: {usuario}")
-
-    # Limpio la pantalla
-    pagina.clean()
-
-    # Configuro el tamaño de la ventana
-    pagina.window.width = 1400
-    pagina.window.height = 800
-
-    # Centro todo el contenido
-    pagina.horizontal_alignment = ft.CrossAxisAlignment.CENTER
-    pagina.vertical_alignment = ft.MainAxisAlignment.CENTER
 
     # ================== ELEMENTOS UI ==================
 
@@ -75,8 +60,8 @@ def consultarFacturas(pagina: ft.Page, ir_a_main, ir_a_menu, usuario):
     # Texto con el nombre completo del usuario logueado
     texto_nombre = ft.Text(f"Nombre: {usuario['nombre']}", size=15, weight="bold")
 
-    # Botón para volver al menú principal
-    Volver_menu = ft.Button("Volver [Esc]", on_click=lambda _: ir_a_menu(usuario))
+    # Botón para volver a Vender
+    Volver_menu = ft.Button("Volver a Vender", on_click=lambda _: contexto.ir_a("vender"))
 
     # Título de la sección de consulta
     titulo_consulta = ft.Text("Consulta de Documentos (Facturas)", size=17, weight="bold")
@@ -394,21 +379,21 @@ def consultarFacturas(pagina: ft.Page, ir_a_main, ir_a_menu, usuario):
     except Exception as err:
         print(f"No se pudo asignar on_change al dropdown: {err}")
 
-    async def teclado(e: ft.KeyboardEvent):
+    def teclado(e: ft.KeyboardEvent) -> bool:
         """
         Manejador de atajos de teclado:
-          Escape -> Vuelve al menú principal.
           F2     -> Genera informe Excel con los datos de la tabla.
           F5     -> Recarga los documentos.
         """
-        if e.key == "Escape":
-            ir_a_menu(usuario)
-        elif e.key == "F2":
+        if e.key == "F2":
             # Genero un informe Excel con los datos actuales de la tabla
             crear_informe_tabla(pagina, tabla_documentos)
         elif e.key == "F5":
             # Recargo los documentos desde la base de datos
             cargar_documentos()
+        else:
+            return False
+        return True
 
     # ================== BOTONES ==================
 
@@ -537,7 +522,7 @@ def consultarFacturas(pagina: ft.Page, ir_a_main, ir_a_menu, usuario):
     # Estructura de pantalla completa:
     #   1. Barra superior (header) con logo, título, usuario, hora y botón volver
     #   2. Panel principal con filtros y tabla de resultados
-    pagina.add(
+    contenido = (
         ft.Column(
             [
                 # Barra superior con información del sistema
@@ -582,14 +567,8 @@ def consultarFacturas(pagina: ft.Page, ir_a_main, ir_a_menu, usuario):
         )
     )
 
-    # Activo los atajos de teclado (Escape, F2, F5)
-    pagina.on_keyboard_event = teclado
-
-    # Refresco la pantalla
-    pagina.update()
-
-    # Cargo los documentos iniciales (sin filtros)
-    cargar_documentos()
-
     # Inicio la tarea que actualiza la hora cada segundo
     pagina.run_task(actualizar_hora)
+
+    # Los documentos se recargan cada vez que se entra a la sección (ya montada)
+    return Seccion(contenido=contenido, al_teclado=teclado, al_mostrar=cargar_documentos)

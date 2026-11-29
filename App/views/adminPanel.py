@@ -13,15 +13,9 @@ El panel tiene 4 secciones:
   - 📦 Productos: catálogo completo con búsqueda, alta, edición y baja.
   - 💾 Respaldo: genera un archivo .sql de la base de datos con mysqldump.
 
-Al cerrar la sesión del panel se vuelve a la pantalla de bienvenida,
-donde el cajero puede iniciar sesión normalmente con "SenaEmpresa".
-
 Atajos de teclado:
-    Escape -> Cierra la sesión de administración y vuelve a la bienvenida.
     F5     -> Recarga los datos de la sección actual.
-
-Navegación:
-    ir_a_inicio() -> Pantalla de bienvenida (inicio_view).
+    Esc cierra el diálogo abierto desde la carcasa (ui/shell.py).
 """
 
 import flet as ft
@@ -31,6 +25,7 @@ from controllers import adminController
 from database.bd import DB_HOST, DB_NAME, DB_PORT, DB_USER
 from utils.confirmacion import confirmar_view
 from utils.notificaciones import mostrar_notificacion
+from ui.shell import Seccion, Contexto
 
 # =========================================================
 # OPCIONES FIJAS DEL PANEL
@@ -46,25 +41,16 @@ ESTADOS_PRODUCTO = ["activo", "inactivo"]
 # PANEL DE ADMINISTRACIÓN
 # =========================================================
 
-def admin_panel_view(pagina: ft.Page, ir_a_inicio, admin):
+def admin_panel_view(contexto: Contexto) -> Seccion:
     """
     Renderiza el panel completo de administración con sus 4 secciones.
 
     Parámetros:
-        pagina     -> Instancia de la página Flet.
-        ir_a_inicio -> Callback para volver a la pantalla de bienvenida
-                       (se usa como "Cerrar sesión").
-        admin      -> Diccionario del administrador autenticado
-                      (id_usuario, nombre, usuario, rol).
+        contexto -> Página, usuario y navegación de la carcasa; contexto.admin es
+                    el administrador autenticado (id_usuario, nombre, usuario, rol).
     """
-
-    # Limpio la pantalla y doy tamaño al panel
-    pagina.clean()
-    pagina.window.width = 1280
-    pagina.window.height = 820
-
-    pagina.horizontal_alignment = ft.CrossAxisAlignment.CENTER
-    pagina.vertical_alignment = ft.MainAxisAlignment.START
+    pagina = contexto.pagina
+    admin = contexto.admin or contexto.usuario
 
     # FilePicker: necesario para elegir dónde guardar el respaldo .sql
     selector_archivos = ft.FilePicker()
@@ -91,10 +77,9 @@ def admin_panel_view(pagina: ft.Page, ir_a_inicio, admin):
         """
         Prepara un AlertDialog para abrirse/cerrarse desde el panel.
 
-        Retorna (abrir, cerrar): funciones para mostrar el diálogo y para
-        cerrarlo restaurando el manejo de teclado del panel.
+        Retorna (abrir, cerrar): funciones para mostrar y cerrar el diálogo
+        (Esc lo cierra desde la carcasa).
         """
-        teclado_anterior = pagina.on_keyboard_event
         estado = {"cerrado": False}
 
         def cerrar(e=None):
@@ -103,20 +88,12 @@ def admin_panel_view(pagina: ft.Page, ir_a_inicio, admin):
                 return
             estado["cerrado"] = True
             dialogo.open = False
-            if pagina.on_keyboard_event is teclado_dialogo:
-                pagina.on_keyboard_event = teclado_anterior
             pagina.update()
-
-        async def teclado_dialogo(e: ft.KeyboardEvent):
-            """Escape cierra el diálogo sin perder la sesión de administración."""
-            if e.key == "Escape":
-                cerrar()
 
         def abrir(e=None):
             """Muestra el diálogo sobre el panel."""
             pagina.overlay.append(dialogo)
             dialogo.open = True
-            pagina.on_keyboard_event = teclado_dialogo
             pagina.update()
 
         return abrir, cerrar
@@ -922,17 +899,15 @@ def admin_panel_view(pagina: ft.Page, ir_a_inicio, admin):
     }
 
     def cerrar_sesion(e=None):
-        """Vuelve a la pantalla de bienvenida (cierra la sesión de administración)."""
-        ir_a_inicio()
+        """Sale del panel de administración y vuelve a Vender."""
+        contexto.ir_a("vender")
 
-    async def teclado(e: ft.KeyboardEvent):
-        """Escape cierra la sesión; F5 recarga la sección actual."""
-        if e.key == "Escape":
-            cerrar_sesion()
-        elif e.key == "F5":
+    def teclado(e: ft.KeyboardEvent) -> bool:
+        """F5 recarga la sección actual."""
+        if e.key == "F5":
             recargar_seccion_actual()
-
-    pagina.on_keyboard_event = teclado
+            return True
+        return False
 
     # Barra superior: título, administrador autenticado y botón de cerrar sesión
     header = ft.Container(
@@ -952,7 +927,7 @@ def admin_panel_view(pagina: ft.Page, ir_a_inicio, admin):
                     expand=True,
                 ),
                 ft.Button(
-                    "Cerrar sesión [Esc]",
+                    "Cerrar panel",
                     icon=ft.Icons.LOGOUT,
                     bgcolor=ft.Colors.RED,
                     color=ft.Colors.WHITE,
@@ -966,7 +941,7 @@ def admin_panel_view(pagina: ft.Page, ir_a_inicio, admin):
         ),
     )
 
-    pagina.add(
+    contenido = (
         ft.Column(
             [
                 header,
@@ -1003,5 +978,8 @@ def admin_panel_view(pagina: ft.Page, ir_a_inicio, admin):
     # Resalto el botón de la sección con la que arranca el panel
     resaltar_boton_activo()
 
-    # Cargo los datos de la sección inicial
-    cargar_indicadores()
+    # Los datos se recargan cada vez que se entra al panel (ya montado)
+    def al_mostrar():
+        recargar_seccion_actual()
+
+    return Seccion(contenido=contenido, al_teclado=teclado, al_mostrar=al_mostrar)

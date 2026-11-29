@@ -9,11 +9,7 @@ de entrada en la base de datos a través de entradasController.
 
 Esta vista está restringida a usuarios con rol Admin o Administrador.
 
-Atajos de teclado:
-    Escape -> Cierra diálogos abiertos o vuelve al menú principal.
-
-Navegación:
-    ir_a_menu(usuario) -> Vuelve al menú principal.
+Esc cierra los diálogos abiertos desde la carcasa (ui/shell.py).
 """
 
 from datetime import date
@@ -22,38 +18,13 @@ import flet as ft
 from controllers import entradasController
 from utils.buscarProducto import buscar_producto_view
 from utils.notificaciones import mostrar_notificacion
+from ui.shell import Seccion, Contexto
 
 
-def entradas_view(pagina: ft.Page, ir_a_main, ir_a_menu, usuario):
+def entradas_view(contexto: Contexto) -> Seccion:
     """Formulario sencillo para registrar aumentos de inventario sin precios."""
-    # Limpio la pantalla
-    pagina.clean()
-
-    # Configuro el tamaño de la ventana para esta vista
-    pagina.window.width = 900
-    pagina.window.height = 650
-
-
-    def manejar_teclado(e: ft.KeyboardEvent):
-        """
-        Manejador de teclado global para esta vista.
-        Escape: primero intenta cerrar cualquier diálogo abierto en el overlay;
-        si no hay diálogos abiertos, vuelve al menú principal.
-        """
-        if e.key == "Escape":
-            # Verifico si hay diálogos abiertos en el overlay
-            if pagina.overlay and len(pagina.overlay) > 0:
-                for control in list(pagina.overlay):
-                    if hasattr(control, "open") and control.open:
-                        # Cierro el diálogo encontrado y salgo
-                        control.open = False
-                        pagina.update()
-                        return
-            # Si no había diálogos abiertos, vuelvo al menú
-            ir_a_menu(usuario)
-
-    # Registro el manejador de teclado en la página
-    pagina.on_keyboard_event = manejar_teclado
+    pagina = contexto.pagina
+    usuario = contexto.usuario
 
     # Lista en memoria de los productos que se van agregando a la entrada
     productos = []
@@ -199,14 +170,14 @@ def entradas_view(pagina: ft.Page, ir_a_main, ir_a_menu, usuario):
     # ================== INTERFAZ ==================
     # Estructura: Columna principal con fila de título/botón, campos de entrada,
     # botones de acción, mensaje y tabla de productos en un contenedor con borde
-    pagina.add(
+    contenido = (
         ft.Column(
             [
                 # Fila superior: título a la izquierda, botón de volver a la derecha
                 ft.Row(
                     [
                         ft.Text("Entradas de inventario", size=22, weight="bold"),
-                        ft.Button("Volver al menú", on_click=lambda _: ir_a_menu(usuario)),
+                        ft.Button("Volver a Vender", on_click=lambda _: contexto.ir_a("vender")),
                     ],
                     alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
                 ),
@@ -233,3 +204,5 @@ def entradas_view(pagina: ft.Page, ir_a_main, ir_a_menu, usuario):
             spacing=14,        # Espacio entre elementos
         )
     )
+
+    return Seccion(contenido=contenido)

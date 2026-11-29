@@ -9,11 +9,7 @@ Esta vista tiene un diseño de pantalla completa con barra superior (header)
 que muestra información del sistema, usuario y hora actualizándose en tiempo real.
 
 Atajos de teclado:
-    Escape -> Vuelve al menú principal.
     F5     -> Recarga la lista de productos.
-
-Navegación:
-    ir_a_menu(usuario) -> Vuelve al menú principal.
 """
 
 # VISTA PARA INVENTARIO
@@ -24,32 +20,21 @@ from datetime import datetime
 
 from models.inventarioModel import obtener_informe_inventario
 from utils.InformeExcel import crear_informe_inventario, mostrar_mensaje
+from ui.shell import Seccion, Contexto
 
 
-def inventario(pagina: ft.Page, ir_a_main, ir_a_menu, usuario):
+def inventario(contexto: Contexto) -> Seccion:
     """
     Renderiza el informe de inventario con tabla de productos y barra superior.
 
     Parámetros:
-        pagina     -> Instancia de la página Flet.
-        ir_a_main  -> Callback para ir a la pantalla de bienvenida (no usado directamente).
-        ir_a_menu  -> Callback para volver al menú principal.
-        usuario    -> Diccionario con datos del usuario logueado (usuario, nombre, rol, etc.).
+        contexto   -> Página, usuario logueado y navegación de la carcasa.
     """
+    pagina = contexto.pagina
+    usuario = contexto.usuario
     # Lista con los movimientos y stock calculado de cada producto.
     productos = []
     print(f"Usuario en inventario: {usuario}")
-
-    # Limpio la consola y la pantalla
-    pagina.clean()
-
-    # Tamaño de la ventana
-    pagina.window.width = 1400
-    pagina.window.height = 800
-
-    # Centro todo el contenido
-    pagina.horizontal_alignment = ft.CrossAxisAlignment.CENTER
-    pagina.vertical_alignment = ft.MainAxisAlignment.CENTER
 
     # ================== ELEMENTOS UI ==================
 
@@ -72,8 +57,8 @@ def inventario(pagina: ft.Page, ir_a_main, ir_a_menu, usuario):
     # Texto con el nombre completo del usuario logueado
     texto_nombre = ft.Text(f"Nombre: {usuario['nombre']}", size=15, weight="bold")
     
-    # Botón para volver al menú principal (también accesible con Escape)
-    Volver_menu = ft.Button("Volver [Esc]", on_click=lambda _: ir_a_menu(usuario))
+    # Botón para volver a Vender
+    Volver_menu = ft.Button("Volver a Vender", on_click=lambda _: contexto.ir_a("vender"))
 
     # Título de la sección de inventario
     titulo_inventario = ft.Text("Informe de Inventario", size=17, weight="bold")
@@ -159,18 +144,12 @@ def inventario(pagina: ft.Page, ir_a_main, ir_a_menu, usuario):
             pagina.update()
 
     # Teclado para funciones rápidas
-    async def teclado(e: ft.KeyboardEvent):
-        """
-        Manejador de atajos de teclado:
-          Escape -> Vuelve al menú principal.
-          F5     -> Recarga los datos del inventario.
-        """
-        # Escape vuelve al menu
-        if e.key == "Escape":
-            ir_a_menu(usuario)
-        # F5 para recargar la lista
-        elif e.key == "F5":
+    def teclado(e: ft.KeyboardEvent) -> bool:
+        """Atajos: F5 recarga los datos del inventario."""
+        if e.key == "F5":
             cargar_productos()
+            return True
+        return False
 
     def formatear_cantidad(cantidad):
         """Evita mostrar .0 cuando el movimiento es un número entero."""
@@ -297,7 +276,7 @@ def inventario(pagina: ft.Page, ir_a_main, ir_a_menu, usuario):
     # Estructura de pantalla completa:
     #   1. Barra superior (header) con logo, título, usuario, hora y botón volver
     #   2. Panel principal con la tabla de inventario
-    pagina.add(
+    contenido = (
         ft.Column(
             [
                 # Barra superior con logo, titulo, hora y boton volver
@@ -345,14 +324,8 @@ def inventario(pagina: ft.Page, ir_a_main, ir_a_menu, usuario):
         )
     )
 
-    # Activo los atajos de teclado (Escape y F5)
-    pagina.on_keyboard_event = teclado
-
-    # Refresco la pantalla
-    pagina.update()
-
-    # Cargo los productos con stock bajo o negativo
-    cargar_productos()
-
     # Inicio la tarea que actualiza la hora cada segundo
     pagina.run_task(actualizar_hora)
+
+    # El stock se recarga cada vez que se entra a la sección (ya montada)
+    return Seccion(contenido=contenido, al_teclado=teclado, al_mostrar=cargar_productos)

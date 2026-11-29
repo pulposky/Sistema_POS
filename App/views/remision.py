@@ -9,6 +9,7 @@ from utils.crearP_C import Crear
 from utils.confirmacion import confirmar_view
 from utils.abrirNuevaVentana import abrir_nueva_instancia
 from utils.notificaciones import mostrar_notificacion
+from ui.shell import Seccion, Contexto
 
 # =========================================================
 # VISTA PRINCIPAL PARA BUSCAR Y REALIZAR REMISIONES
@@ -38,11 +39,6 @@ from utils.notificaciones import mostrar_notificacion
 #   F6  → Siguiente remisión guardada
 #   F7  → Anterior remisión guardada
 #   F8  → Crear producto o cliente
-#   Escape → Volver al menú principal
-#
-# NAVEGACIÓN:
-#   - ir_a_menu: vuelve al menú principal del sistema
-#   - ir_a_main: vuelve a la pantalla principal (no se usa directamente aquí)
 #
 # DIFERENCIAS CON VENTAS/COMPRAS:
 #   - NO maneja precios ni totales económicos, solo conteo de productos
@@ -60,7 +56,9 @@ from utils.notificaciones import mostrar_notificacion
 #   5. Selecciona tipo (Retiro Transformación, etc.) y opcionalmente escribe notas
 #   6. Se genera el PDF y la remisión se guarda en la base de datos
 #
-def remision(pagina: ft.Page, ir_a_main, ir_a_menu, usuario):
+def remision(contexto: Contexto) -> Seccion:
+    pagina = contexto.pagina
+    usuario = contexto.usuario
 #------------------- DATOS -----------------
 
     # Lista de productos agregados a la remisión actual.
@@ -93,17 +91,6 @@ def remision(pagina: ft.Page, ir_a_main, ir_a_menu, usuario):
     # (ej: "Retiro Transformación", "Entrega", etc.)
     opciones_remision = remision_controller.obtener_opciones_remision()
 #-------------------------------------------
-
-    # Limpiar la página y configurar el tamaño de ventana
-    pagina.clean()
-
-    # Tamaño de la ventana para la pantalla de remisiones
-    pagina.window.width = 1500
-    pagina.window.height = 800
-
-    # Centrar el contenido de la página
-    pagina.horizontal_alignment = ft.CrossAxisAlignment.CENTER
-    pagina.vertical_alignment = ft.MainAxisAlignment.CENTER
 
     # ---------------- CAMPOS ----------------
 
@@ -315,16 +302,9 @@ def remision(pagina: ft.Page, ir_a_main, ir_a_menu, usuario):
             print("No hay productos en la remision")
             return
 
-        # Guardar el handler de teclado actual (de remision.py)
-        # para restaurarlo cuando se cierre el diálogo
-        teclado_anterior = pagina.on_keyboard_event
-
-        # Función para cerrar el diálogo y restaurar el teclado
+        # Función para cerrar el diálogo (Esc lo cierra desde la carcasa)
         def cerrar_dialogo(e=None):
             dialog_remision.open = False
-            # Restaurar el teclado anterior solo si no fue reemplazado
-            if pagina.on_keyboard_event == teclado_dialogo:
-                pagina.on_keyboard_event = teclado_anterior
             pagina.update()
 
         # Crear grupo de radio buttons con los tipos de remisión disponibles
@@ -386,16 +366,7 @@ def remision(pagina: ft.Page, ir_a_main, ir_a_menu, usuario):
             actions_alignment=ft.MainAxisAlignment.END
         )
 
-        # Teclado temporal exclusivo del diálogo.
-        # Escape cierra, Enter genera la remisión.
-        async def teclado_dialogo(e: ft.KeyboardEvent):
-            if e.key == "Escape":
-                cerrar_dialogo()
-            elif e.key == "Enter":
-                generar()
-
-        # Reemplazar temporalmente el handler de teclado principal
-        pagina.on_keyboard_event = teclado_dialogo
+        # Enter genera la remisión porque "Generar PDF" tiene autofocus.
 
         # Mostrar el diálogo como overlay
         pagina.overlay.append(dialog_remision)
@@ -871,15 +842,11 @@ def remision(pagina: ft.Page, ir_a_main, ir_a_menu, usuario):
     # ---------------- TECLADO ----------------
 
     # Handler principal de atajos de teclado para la vista de remisiones.
-    async def teclado(e: ft.KeyboardEvent):
+    def teclado(e: ft.KeyboardEvent) -> bool:
 
         # F2 → Generar remisión (abre diálogo de tipo)
         if e.key == "F2":
             facturar()
-
-        # Escape → Volver al menú principal
-        elif e.key == "Escape":
-            ir_a_menu(usuario)
 
         # F3 → Abrir búsqueda de productos
         elif e.key == "F3":
@@ -909,11 +876,15 @@ def remision(pagina: ft.Page, ir_a_main, ir_a_menu, usuario):
         elif e.key == "F8":
             crearP_C()
 
+        else:
+            return False
+        return True
+
 
     # ---------------- BOTONES ----------------
 
-    # Botón para volver al menú principal (atajo: Escape)
-    Volver_menu = ft.Button("Volver [Esc]", on_click=lambda _: ir_a_menu(usuario))
+    # Botón para volver a Vender
+    Volver_menu = ft.Button("Volver a Vender", on_click=lambda _: contexto.ir_a("vender"))
 
     # Botón para abrir búsqueda de productos (atajo: F3)
     btn_buscar_producto = ft.Button(
@@ -1182,7 +1153,7 @@ def remision(pagina: ft.Page, ir_a_main, ir_a_menu, usuario):
     # ---------------- LAYOUT ----------------
 
     # Layout principal: barra superior + cuerpo dividido en dos paneles
-    pagina.add(
+    contenido = (
         ft.Column(
             [
                 # Barra superior: logo, título, usuario, reloj y botón volver
@@ -1229,15 +1200,16 @@ def remision(pagina: ft.Page, ir_a_main, ir_a_menu, usuario):
         )
     )
 
-    # Registrar handler de atajos de teclado
-    pagina.on_keyboard_event = teclado
+    # Carga la primera remisión guardada la primera vez que se muestra (ya montada)
+    cargada = False
 
+    def al_mostrar():
+        nonlocal cargada
+        if not cargada:
+            cargada = True
+            cargar_lista_remisiones()
 
-    # Cargar la primera remisión guardada al iniciar la vista
-    cargar_lista_remisiones()
-
-    # Renderizar la interfaz
-    pagina.update()
-
-    # Iniciar tarea asíncrona del reloj
+    # El reloj espera solo a que el texto esté en la página
     pagina.run_task(actualizar_hora)
+
+    return Seccion(contenido=contenido, al_teclado=teclado, al_mostrar=al_mostrar)

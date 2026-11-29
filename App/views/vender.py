@@ -11,6 +11,7 @@ from utils.crearP_C import Crear
 from utils.confirmacion import confirmar_view
 from utils.abrirNuevaVentana import abrir_nueva_instancia
 from utils.notificaciones import mostrar_notificacion
+from ui.shell import Seccion, Contexto
 
 
 # =========================================================
@@ -40,11 +41,6 @@ from utils.notificaciones import mostrar_notificacion
 #   F6  → Siguiente factura guardada
 #   F7  → Anterior factura guardada
 #   F8  → Crear producto o cliente
-#   Escape → Volver al menú principal
-#
-# NAVEGACIÓN:
-#   - ir_a_menu: vuelve al menú principal del sistema
-#   - ir_a_main: vuelve a la pantalla principal (no se usa directamente aquí)
 #
 # FLUJO TÍPICO:
 #   1. El usuario selecciona un cliente (F1)
@@ -53,7 +49,9 @@ from utils.notificaciones import mostrar_notificacion
 #   4. Presiona F2 o el botón "Facturar" para elegir método de pago
 #   5. Se genera el PDF y la factura se guarda en la base de datos
 #
-def vender(pagina: ft.Page, ir_a_main, ir_a_menu, usuario):
+def vender(contexto: Contexto) -> Seccion:
+    pagina = contexto.pagina
+    usuario = contexto.usuario
 #------------------- DATOS -----------------
 
     # Lista donde se guardan los productos agregados a la venta.
@@ -89,17 +87,6 @@ def vender(pagina: ft.Page, ir_a_main, ir_a_menu, usuario):
     # La segunda pulsación abre una nueva ventana con la misma vista.
     f4_siguiente_abrir_ventana = True
 #-------------------------------------------
-
-    # Limpio la consola y la pantalla para empezar la vista desde cero
-    pagina.clean()
-
-    # Tamaño de la ventana para la pantalla de ventas
-    pagina.window.width = 1500
-    pagina.window.height = 800
-
-    # Centro todo el contenido en la página
-    pagina.horizontal_alignment = ft.CrossAxisAlignment.CENTER
-    pagina.vertical_alignment = ft.MainAxisAlignment.CENTER
 
     # ---------------- CAMPOS ----------------
 
@@ -955,15 +942,11 @@ def vender(pagina: ft.Page, ir_a_main, ir_a_menu, usuario):
 
     # Handler principal de atajos de teclado para toda la vista de ventas.
     # Cada tecla de función tiene una acción asignada.
-    async def teclado(e: ft.KeyboardEvent):
+    def teclado(e: ft.KeyboardEvent) -> bool:
 
         # F2 → Facturar la venta actual
         if e.key == "F2":
             facturar()
-
-        # Escape → Volver al menú principal del sistema
-        elif e.key == "Escape":
-            ir_a_menu(usuario)
 
         # F3 → Abrir diálogo de búsqueda de productos
         elif e.key == "F3":
@@ -997,11 +980,12 @@ def vender(pagina: ft.Page, ir_a_main, ir_a_menu, usuario):
         elif e.key == "F9":
             entregar_apartado()
 
+        else:
+            return False
+        return True
+
 
     # ---------------- BOTONES ----------------
-
-    # Botón para volver al menú principal del sistema (atajo: Escape)
-    Volver_menu = ft.Button("Volver [Esc]", on_click=lambda _: ir_a_menu(usuario))
 
     # Botón para abrir el diálogo de búsqueda de productos (atajo: F3)
     btn_buscar_producto = ft.Button(
@@ -1292,7 +1276,7 @@ def vender(pagina: ft.Page, ir_a_main, ir_a_menu, usuario):
 
     # Layout principal: estructura vertical con barra superior y cuerpo dividido
     # en panel izquierdo (tabla) y panel derecho (resumen + acciones).
-    pagina.add(
+    contenido = (
         ft.Column(
             [
                 # Barra superior: logo, título, usuario, nombre, reloj y botón volver
@@ -1308,7 +1292,6 @@ def vender(pagina: ft.Page, ir_a_main, ir_a_menu, usuario):
                                     texto_usuario,
                                     texto_nombre,
                                     fecha_hora,
-                                    Volver_menu,
                                 ],
                                 spacing=15,
                                 vertical_alignment=ft.CrossAxisAlignment.CENTER,
@@ -1339,15 +1322,17 @@ def vender(pagina: ft.Page, ir_a_main, ir_a_menu, usuario):
         )
     )
 
-    # Registrar el handler de atajos de teclado en la página
-    pagina.on_keyboard_event = teclado
+    # Carga la lista de facturas (F6/F7) la primera vez que se muestra la sección,
+    # ya con los controles en la página; después conserva la venta en curso.
+    cargada = False
 
-    # Refresco la pantalla para mostrar todos los elementos
-    pagina.update()
+    def al_mostrar():
+        nonlocal cargada
+        if not cargada:
+            cargada = True
+            cargar_lista_facturas()
 
-    # Cargar la lista de facturas para poder navegar con F6/F7
-    # (muestra la primera factura si existe)
-    cargar_lista_facturas()
-
-    # Iniciar la tarea asíncrona que actualiza el reloj cada segundo
+    # El reloj espera solo a que el texto esté en la página
     pagina.run_task(actualizar_hora)
+
+    return Seccion(contenido=contenido, al_teclado=teclado, al_mostrar=al_mostrar)

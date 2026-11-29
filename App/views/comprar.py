@@ -10,6 +10,7 @@ from utils.confirmacion import confirmar_view
 from utils.buscarProveedor import buscar_proveedor_view
 from utils.abrirNuevaVentana import abrir_nueva_instancia
 from utils.notificaciones import mostrar_notificacion
+from ui.shell import Seccion, Contexto
 
 
 # =========================================================
@@ -39,11 +40,6 @@ from utils.notificaciones import mostrar_notificacion
 #   F6  → Siguiente compra guardada
 #   F7  → Anterior compra guardada
 #   F8  → Crear producto o proveedor
-#   Escape → Volver al menú principal
-#
-# NAVEGACIÓN:
-#   - ir_a_menu: vuelve al menú principal del sistema
-#   - ir_a_main: vuelve a la pantalla principal (no se usa directamente aquí)
 #
 # DIFERENCIAS CON LA VISTA DE VENTAS (vender.py):
 #   - Usa proveedor en lugar de cliente
@@ -51,7 +47,9 @@ from utils.notificaciones import mostrar_notificacion
 #   - El botón de confirmación se llama "compra" en vez de "Facturar"
 #   - El controlador es comprasController en vez de ventasController
 #
-def compras_view(pagina: ft.Page, ir_a_main, ir_a_menu, usuario):
+def compras_view(contexto: Contexto) -> Seccion:
+    pagina = contexto.pagina
+    usuario = contexto.usuario
     # ------------------- DATOS -----------------
     # Lista de productos agregados a la compra actual.
     # Cada producto es un diccionario con: id, nombre, cantidad, unidad,
@@ -78,15 +76,6 @@ def compras_view(pagina: ft.Page, ir_a_main, ir_a_menu, usuario):
     # Control para alternar entre crear una nueva compra en la misma ventana o abrir otra ventana.
     # Primera pulsación de F4 limpia la compra; segunda pulsación abre nueva ventana.
     f4_siguiente_abrir_ventana = True
-
-    # Limpiar la página y configurar el tamaño de ventana
-    pagina.clean()
-    pagina.window.width = 1500
-    pagina.window.height = 800
-
-    # Centrar el contenido de la página
-    pagina.horizontal_alignment = ft.CrossAxisAlignment.CENTER
-    pagina.vertical_alignment = ft.MainAxisAlignment.CENTER
 
     # ---------------- CAMPOS ----------------
 
@@ -683,13 +672,10 @@ def compras_view(pagina: ft.Page, ir_a_main, ir_a_menu, usuario):
     # ---------------- TECLADO ----------------
 
     # Handler principal de atajos de teclado para la vista de compras.
-    async def teclado(e: ft.KeyboardEvent):
+    def teclado(e: ft.KeyboardEvent) -> bool:
         # F2 → Confirmar compra
         if e.key == "F2":
             facturar()
-        # Escape → Volver al menú principal
-        elif e.key == "Escape":
-            ir_a_menu(usuario)
         # F3 → Abrir búsqueda de productos
         elif e.key == "F3":
             buscar_producto()
@@ -711,11 +697,14 @@ def compras_view(pagina: ft.Page, ir_a_main, ir_a_menu, usuario):
         # F8 → Crear producto o proveedor
         elif e.key == "F8":
             crearP_C()
+        else:
+            return False
+        return True
 
     # ---------------- BOTONES ----------------
 
-    # Botón para volver al menú principal (atajo: Escape)
-    Volver_menu = ft.Button("Volver [Esc]", on_click=lambda _: ir_a_menu(usuario))
+    # Botón para volver a Vender
+    Volver_menu = ft.Button("Volver a Vender", on_click=lambda _: contexto.ir_a("vender"))
 
     # Botón para abrir búsqueda de productos (atajo: F3)
     btn_buscar_producto = ft.Button(
@@ -912,7 +901,7 @@ def compras_view(pagina: ft.Page, ir_a_main, ir_a_menu, usuario):
     # ---------------- LAYOUT ----------------
 
     # Layout principal: barra superior + cuerpo dividido en dos paneles
-    pagina.add(
+    contenido = (
         ft.Column(
             [
                 # Barra superior: logo, título, usuario, reloj y botón volver
@@ -938,14 +927,16 @@ def compras_view(pagina: ft.Page, ir_a_main, ir_a_menu, usuario):
         )
     )
 
-    # Cargar la primera compra guardada al iniciar la vista
-    cargar_lista_compras()
+    # Carga la primera compra guardada la primera vez que se muestra (ya montada)
+    cargada = False
 
-    # Registrar handler de atajos de teclado
-    pagina.on_keyboard_event = teclado
+    def al_mostrar():
+        nonlocal cargada
+        if not cargada:
+            cargada = True
+            cargar_lista_compras()
 
-    # Renderizar la interfaz
-    pagina.update()
-
-    # Iniciar tarea asíncrona del reloj
+    # El reloj espera solo a que el texto esté en la página
     pagina.run_task(actualizar_hora)
+
+    return Seccion(contenido=contenido, al_teclado=teclado, al_mostrar=al_mostrar)
