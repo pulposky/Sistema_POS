@@ -115,28 +115,32 @@ def vender(contexto: Contexto) -> Seccion:
         ))
 
     def celda_editable(producto, valor, aplicar, minimo_exclusivo):
-        """Campo numérico de la fila; se aplica con Enter o al salir del campo."""
-        def fijar(con_enter):
-            texto = (campo.value or "").strip().replace(",", ".")
-            # Tras Enter la fila se redibuja y el campo viejo también avisa al perder el foco
-            if texto == str(valor) or campo.data:
+        """Campo numérico de la fila; se aplica solo con Enter, como antes."""
+        def fijar():
+            if campo.data:  # ya aplicado; la fila se redibujó
+                return
+            numero = ventas_controller.numero_valido(campo.value, minimo_exclusivo)
+            if numero is None:
+                aviso(pagina, f"Valor no válido para {producto.get('nombre', 'el producto')}.", "error")
+                campo.value = str(valor)
+                pagina.update()
                 return
             campo.data = True
-            try:
-                numero = float(texto)
-                if minimo_exclusivo is not None and numero <= minimo_exclusivo:
-                    raise ValueError
-            except ValueError:
-                aviso(pagina, f"Valor no válido para {producto.get('nombre', 'el producto')}.", "error")
-                pintar()
-                return
             aplicar(producto, numero)
             pintar()
-            if con_enter:  # siguiente producto: el foco vuelve al buscador
-                pagina.run_task(enfocar_buscador)
+            pagina.run_task(enfocar_buscador)  # siguiente producto
+
+        def soltar():
+            # Sin Enter no se aplica: el campo vuelve a mostrar lo que se cobra.
+            # Solo cambia este campo; redibujar la tabla aquí rompería el clic que quitó el foco.
+            if campo.data or (campo.value or "").strip() == str(valor):
+                return
+            campo.value = str(valor)
+            pagina.update()
+            aviso(pagina, "Presiona Enter para aplicar el cambio.", "info")
 
         campo = ft.TextField(value=str(valor), width=90, dense=True,
-                             on_submit=lambda e: fijar(True), on_blur=lambda e: fijar(False))
+                             on_submit=lambda e: fijar(), on_blur=lambda e: soltar())
         return ft.DataCell(campo)
 
     def celda_acciones(producto, indice):
@@ -263,21 +267,34 @@ def vender(contexto: Contexto) -> Seccion:
         confirmar(pagina, "¿Deseas borrar la venta actual?", respuesta)
 
     # ---------------- COBRAR ----------------
+    def esta_abierta(doc):
+        return espera.actual is doc or any(d is doc for d in espera.en_espera)
+
     def cerrar_venta(doc):
         """Saca de la pantalla (o de la espera) la venta que se acaba de guardar."""
         if espera.actual is doc:
             espera.terminar_actual()
-            return
-        for i, otro in enumerate(espera.en_espera):
-            if otro is doc:
-                del espera.en_espera[i]
-                return
+        else:
+            espera.quitar(doc)
 
     def guardar_venta(doc, pago):
-        resultado = ventas_controller.confirmar_factura(
-            pago=pago, productos=doc["productos"], cliente=doc["cliente"], usuario=usuario,
-        )
+        # El diálogo de pago puede llamar dos veces: una venta ya cerrada o en curso no se cobra otra vez
+        if doc.get("guardando") or not esta_abierta(doc):
+            return
+        doc["guardando"] = True
+        try:
+            resultado = ventas_controller.confirmar_factura(
+                pago=pago, productos=doc["productos"], cliente=doc["cliente"], usuario=usuario,
+            )
+        except Exception as err:
+            # El diálogo de pago solo lo imprimiría en consola: el cajero debe verlo
+            print(f"Error al guardar la venta: {err}")
+            doc["guardando"] = False
+            aviso(pagina, "No fue posible guardar la venta (¿base de datos sin conexión?). "
+                          "La venta sigue abierta.", "error")
+            return
         if not resultado:
+            doc["guardando"] = False
             # La venta sigue abierta para corregirla (p. ej. otra venta se llevó el stock)
             motivo = ventas_controller.ultimo_error_venta()
             aviso(pagina, f"No se guardó la venta. {motivo}" if motivo
@@ -296,14 +313,22 @@ def vender(contexto: Contexto) -> Seccion:
             aviso(pagina, f"Venta #{numero} guardada, pero no se pudo imprimir ni generar el PDF.", "error")
         pagina.run_task(enfocar_buscador)
 
+    dialogo_pago = None
+
     def cobrar():
         doc = espera.actual  # la venta que se cobra, aunque luego cambie la pantalla
+        nonlocal dialogo_pago
         if not doc["productos"]:
             aviso(pagina, "Agrega productos antes de cobrar.", "info")
             return
-        _abrir_dialogo(pagina, metodo_pago_view(
+        if dialogo_pago is not None and dialogo_pago.open:  # F2 o clic repetido
+            return
+        # Un cambio escrito sin Enter no cuenta: se redibuja para que lo visible sea lo que se cobra
+        pintar()
+        dialogo_pago = metodo_pago_view(
             pagina, total_de(doc), lambda pago: guardar_venta(doc, pago), productos=doc["productos"],
-        ))
+        )
+        _abrir_dialogo(pagina, dialogo_pago)
 
     # ---------------- OTROS ----------------
     def crear_producto_o_cliente():
@@ -327,7 +352,9 @@ def vender(contexto: Contexto) -> Seccion:
 
     def teclado(e: ft.KeyboardEvent) -> bool:
         accion = acciones.get(e.key)
-        if not accion:
+        # Alt+F4, Ctrl+F5... no son atajos de Vender
+        modificador = any(getattr(e, m, False) for m in ("ctrl", "alt", "shift", "meta"))
+        if not accion or modificador:
             return False
         accion()
         return True
@@ -382,8 +409,13 @@ def vender(contexto: Contexto) -> Seccion:
         pagina.run_task(enfocar_buscador)
 
     def puede_salir():
+        avisos = []
+        if espera.actual["productos"]:
+            avisos.append("Tienes una venta sin cobrar.")
         n = espera.cuantos_en_espera()
-        return f"Tienes {n} ventas en espera." if n > 0 else None
+        if n > 0:
+            avisos.append(f"Tienes {n} ventas en espera.")
+        return " ".join(avisos) or None
 
     return Seccion(contenido=contenido, al_teclado=teclado, al_mostrar=al_mostrar,
                    puede_salir=puede_salir)

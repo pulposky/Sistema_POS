@@ -1,7 +1,9 @@
 
 
-import flet as ft
+import math
 import traceback
+
+import flet as ft
 
 
 # ============================================================================
@@ -284,6 +286,9 @@ def metodo_pago_view(pagina: ft.Page, total, callback, productos=None):
         try:
             efectivo      = float(campo_efectivo.value      or 0)
             transferencia = float(campo_transferencia.value or 0)
+            # "nan"/"inf" pasan float() y "nan" ni siquiera falla la comparación con el total
+            if not (math.isfinite(efectivo) and math.isfinite(transferencia)):
+                raise ValueError
         except ValueError:
             texto_faltante.value = "Valor inválido"
             texto_faltante.color = ft.Colors.RED

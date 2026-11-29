@@ -23,6 +23,7 @@ Flujo típico de una venta:
 
 from datetime import datetime
 import json
+import math
 from models.ventasModel import (
 
 # Controlador de ventas.
@@ -639,6 +640,19 @@ def confirmar_factura(pago, productos, cliente, usuario):
 def ultimo_error_venta():
     """Motivo del último guardado fallido (p. ej. "No hay stock suficiente de 'X'") o None."""
     return ventasModel.ultimo_error_venta
+
+
+def numero_valido(texto, minimo_exclusivo=None):
+    """El número escrito por el cajero ("1,5" vale), o None si no es finito o no supera el mínimo."""
+    try:
+        numero = float(str(texto or "").strip().replace(",", "."))
+    except ValueError:
+        return None
+    if not math.isfinite(numero):  # "nan"/"inf" pasan float() y romperían totales
+        return None
+    if minimo_exclusivo is not None and numero <= minimo_exclusivo:
+        return None
+    return numero
 
 
 def producto_por_codigo_exacto(texto, encontrados):

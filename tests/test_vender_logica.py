@@ -49,6 +49,9 @@ assert r["id_factura"] == 7 and r["impreso"] is True and os.path.isfile(r["ruta_
 vc.imprimir_factura_datos = lambda **_: False
 r = vc.confirmar_factura(pago, lineas, None, usuario)
 assert r["impreso"] is False and os.path.isfile(r["ruta_pdf"]), r
+vc.imprimir_factura_datos = revienta  # ya guardada: la impresora que revienta no propaga
+r = vc.confirmar_factura(pago, lineas, None, usuario)
+assert r["id_factura"] == 7 and r["impreso"] is False and os.path.isfile(r["ruta_pdf"]), r
 vc.guardar_factura = lambda datos, productos: None
 assert vc.confirmar_factura(pago, lineas, None, usuario) is None
 
@@ -60,4 +63,89 @@ assert vc.producto_por_codigo_exacto(" 770123 ", [p1, p2]) is p1
 assert vc.producto_por_codigo_exacto("7701", [p1, p2]) is None
 assert vc.producto_por_codigo_exacto("abono", [p1, p2]) is None
 assert vc.producto_por_codigo_exacto("770123", [p1, dict(p1, id_producto=3)]) is None  # código repetido
+
+# Números del cajero: coma decimal; nan/inf y lo que no supera el mínimo se rechazan
+assert vc.numero_valido("1,5", 0) == 1.5 and vc.numero_valido("0", None) == 0
+for malo in ("nan", "inf", "-inf", "NaN", "abc", "", None):
+    assert vc.numero_valido(malo, None) is None, malo
+assert vc.numero_valido("0", 0) is None and vc.numero_valido("-2", 0) is None
+
+# ---------------- Pantalla Vender con página falsa (sin BD ni impresora) ----------------
+import flet as ft
+import views.vender as vista
+from ui.shell import Contexto
+
+
+class Pagina:
+    def __init__(self):
+        self.overlay = []
+    def update(self):
+        pass
+    def run_task(self, fn, *a):
+        pass
+
+
+abono = {"id_producto": 1, "codigo": "770", "nombre": "Abono", "precio": 1000, "stock": 50,
+         "unidad": "UND", "lugar": "SenaEmpresa", "descuento": 0}
+vista.buscar_productos_bd = lambda t: [abono]
+vc.obtener_presentaciones = lambda idp: []
+pagos = []  # (total, callback) de cada diálogo de pago abierto
+vista.metodo_pago_view = lambda pag, total, cb, productos=None: pagos.append((total, cb)) or ft.AlertDialog()
+guardadas = []
+vc.confirmar_factura = lambda **kw: guardadas.append(kw) or {"id_factura": len(guardadas), "ruta_pdf": None, "impreso": True}
+
+pag = Pagina()
+sec = vista.vender(Contexto(pag, {"nombre": "Caja", "usuario": "c", "id_usuario": 1}, lambda *a, **k: None, None))
+tecla = lambda k, **mods: sec.al_teclado(type("T", (), dict(key=k, **mods))())
+buscador = sec.contenido.controls[0].controls[0].controls[0]
+tabla = sec.contenido.controls[0].controls[3].content.controls[0].controls[0]
+avisos = lambda: [c.content.value for c in pag.overlay if isinstance(c, ft.SnackBar)]
+campo_cantidad = lambda: tabla.rows[0].cells[2].content
+
+buscador.value = "770"; buscador.on_submit(None)
+assert sec.puede_salir() == "Tienes una venta sin cobrar."
+
+# Sin Enter no se aplica: al perder el foco vuelve al valor cobrado y la tabla no se redibuja
+fila = tabla.rows[0]
+campo_cantidad().value = "5"; campo_cantidad().on_blur(None)
+assert tabla.rows[0] is fila and campo_cantidad().value == "1" and "Enter" in avisos()[-1]
+# Escrito sin Enter y F2: el diálogo cobra lo mismo que se guarda
+campo_cantidad().value = "5"
+assert tecla("F2")
+total, cb = pagos[-1]
+assert total == 1000 and campo_cantidad().value == "1"
+# Segundo F2 con el diálogo abierto: no abre otro
+assert pag.overlay[-1].open  # el diálogo de pago sigue abierto
+tecla("F2"); assert len(pagos) == 1
+# El diálogo llama dos veces: se guarda una sola vez
+cb({"metodo_pago": "Efectivo"}); cb({"metodo_pago": "Efectivo"})
+assert len(guardadas) == 1 and guardadas[0]["productos"][0]["cantidad"] == 1 and not tabla.rows
+
+# nan/inf en cantidad o descuento: rechazados
+buscador.value = "770"; buscador.on_submit(None)
+for celda in (2, 5):
+    for malo in ("nan", "inf"):
+        c = tabla.rows[0].cells[celda].content
+        c.value = malo; c.on_submit(None)
+        assert "no válido" in avisos()[-1]
+assert tabla.rows[0].cells[6].content.value == "$1,000.00"
+# Enter sí aplica
+campo_cantidad().value = "3"; campo_cantidad().on_submit(None)
+assert tabla.rows[0].cells[6].content.value == "$3,000.00"
+
+# La BD falla al cobrar: aviso y la venta sigue abierta, se puede volver a cobrar
+def bd_caida(**kw):
+    raise RuntimeError("sin conexión")
+vc.confirmar_factura = bd_caida
+for d in pag.overlay:  # el diálogo real se cierra antes de llamar
+    if isinstance(d, ft.AlertDialog):
+        d.open = False
+tecla("F2"); pagos[-1][1]({"metodo_pago": "Efectivo"})
+assert "No fue posible guardar" in avisos()[-1] and len(tabla.rows) == 1
+
+# Con modificadores no son atajos (Alt+F4, Ctrl+F5)
+assert tecla("F4", alt=True) is False and tecla("F5", ctrl=True) is False and len(tabla.rows) == 1
+assert tecla("F4") and sec.puede_salir() == "Tienes 1 ventas en espera."
+buscador.value = "770"; buscador.on_submit(None)
+assert sec.puede_salir() == "Tienes una venta sin cobrar. Tienes 1 ventas en espera."
 print("OK")

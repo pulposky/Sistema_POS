@@ -1,3 +1,5 @@
+import math
+
 import flet as ft
 from models.ventasModel import buscar_producto, actualizar_producto
 from utils.notificaciones import mostrar_notificacion
@@ -590,6 +592,8 @@ def buscar_producto_view(pagina: ft.Page, agregar_producto_a_tabla, mostrar_prec
             producto_datos_editables['lugar'] = campo_lugar.value.strip()
             producto_datos_editables['precio'] = float(campo_precio.value.replace(',', '.'))
             producto_datos_editables['stock'] = float(campo_stock.value.replace(',', '.'))
+            if not all(math.isfinite(producto_datos_editables[k]) for k in ('precio', 'stock')):
+                raise ValueError("Precio y stock deben ser números válidos")
             producto_datos_editables['descripcion'] = campo_descripcion.value.strip()
             producto_datos_editables['categoria'] = campo_categoria.value.strip() if campo_categoria.value else 'Abonos y Sustratos'
 
@@ -669,7 +673,7 @@ def buscar_producto_view(pagina: ft.Page, agregar_producto_a_tabla, mostrar_prec
             cantidad = float(campo_cantidad.value.replace(",", ".")) if campo_cantidad.value else 1
 
             # Valido que la cantidad sea mayor a cero
-            if cantidad <= 0:
+            if not math.isfinite(cantidad) or cantidad <= 0:
                 mensaje.value = "La cantidad debe ser mayor a 0"
                 pagina.update()
                 return
