@@ -233,22 +233,28 @@ def confirmar_remision(tipo_remision, productos, cliente, usuario, notas=""):
         return None
 
     # Genero el PDF sin precios visiblesm
-    ruta_pdf = generar_factura_pdf(
-        id_factura=id_remision,
-        cliente=cliente,
-        usuario=usuario,
-        productos=list(productos),
-        total=0,
-        metodo_pago=tipo_remision,
-        dinero_recibido=0,
-        cambio=0,
-        efectivo=0,
-        transferencia=0,
-        abrir=True,
-        titulo_documento="REMISION",
-        prefijo_archivo="remision",
-        mostrar_precios=False,
-    )
+    try:
+        ruta_pdf = generar_factura_pdf(
+            id_factura=id_remision,
+            cliente=cliente,
+            usuario=usuario,
+            productos=list(productos),
+            total=0,
+            metodo_pago=tipo_remision,
+            dinero_recibido=0,
+            cambio=0,
+            efectivo=0,
+            transferencia=0,
+            abrir=True,
+            titulo_documento="REMISION",
+            prefijo_archivo="remision",
+            mostrar_precios=False,
+        )
+
+    except Exception as err:
+        # Ya está guardada: un PDF que falla no debe tumbar el cierre de la remisión
+        print(f"Error generando el PDF de la remisión {id_remision}: {err}")
+        ruta_pdf = None
 
     return {
         "id_remision": id_remision,

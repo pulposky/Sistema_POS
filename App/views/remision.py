@@ -1,1223 +1,469 @@
-import flet as ft
-from datetime import datetime
-import asyncio
-from utils.buscarProducto import buscar_producto_view
-from utils.buscarCliente import buscar_cliente_view
-from controllers import remisionController as remision_controller
-from utils.roles import es_facturador
-from utils.crearP_C import Crear
-from utils.confirmacion import confirmar_view
-from utils.abrirNuevaVentana import abrir_nueva_instancia
-from utils.notificaciones import mostrar_notificacion
-from ui.shell import Seccion, Contexto
+"""
+Sección Remisiones: salida de productos sin cobro (transformación, deterioro...).
 
-# =========================================================
-# VISTA PRINCIPAL PARA BUSCAR Y REALIZAR REMISIONES
-# =========================================================
-# Este módulo contiene la función `remision()` que construye la
-# interfaz gráfica completa del módulo de remisiones del sistema POS.
-#
-# FUNCIONALIDADES:
-#   - Agregar productos a la tabla de remisión desde el buscador (F3)
-#   - Seleccionar cliente para la remisión (F1)
-#   - Editar cantidad de cada producto inline (click en celda)
-#   - Contar productos y cantidad total (sin cálculo de precios)
-#   - Generar remisión con selección de tipo/motivo en diálogo modal
-#   - Campo de notas opcional para tipo "Retiro Transformación"
-#   - Consultar remisiones guardadas y navegar entre ellas (F6/F7)
-#   - Anular remisiones existentes (solo admin/Aprendiz con permisos)
-#   - Imprimir una remisión ya consultada
-#   - Crear nuevos productos o clientes desde un diálogo (F8)
-#   - Alternar entre crear nueva remisión en la misma ventana o en una nueva (F4)
-#
-# ATAJOS DE TECLADO:
-#   F1  → Buscar cliente
-#   F2  → Generar remisión (abre diálogo de tipo)
-#   F3  → Buscar producto
-#   F4  → Nueva remisión (1ra vez: limpia, 2da vez: abre nueva ventana)
-#   F5  → Borrar/Anular remisión
-#   F6  → Siguiente remisión guardada
-#   F7  → Anterior remisión guardada
-#   F8  → Crear producto o cliente
-#
-# DIFERENCIAS CON VENTAS/COMPRAS:
-#   - NO maneja precios ni totales económicos, solo conteo de productos
-#   - El resumen muestra: cantidad de productos, cantidad total, "Valor: No aplica"
-#   - Al generar, se abre un diálogo para elegir el tipo de remisión
-#   - El campo de notas aparece solo para el tipo "Retiro Transformación"
-#   - El buscador de productos se abre con mostrar_precio=False
-#   - El botón de generar abre un diálogo modal con opciones de tipo
-#
-# FLUJO TÍPICO:
-#   1. El usuario selecciona un cliente (F1)
-#   2. Agrega productos (F3) que se insertan en la tabla
-#   3. Puede editar cantidades haciendo clic en las celdas
-#   4. Presiona F2 o "Generar" → se abre diálogo de tipo de remisión
-#   5. Selecciona tipo (Retiro Transformación, etc.) y opcionalmente escribe notas
-#   6. Se genera el PDF y la remisión se guarda en la base de datos
-#
+- Productos con F3, cliente con F1; la cantidad se edita en la tabla (Enter).
+- Generar (F2) pide el motivo de la remisión y, para «Retiro Transformacion», notas.
+- Remisiones en espera (F4): la remisión actual se aparta en una pestaña y se
+  empieza otra; tocar la pestaña la retoma. Viven solo en memoria.
+- Consultar (F6/F7) muestra remisiones ya guardadas, solo lectura: se pueden
+  imprimir y (administrador) borrar. F4 o la pestaña «Remisión actual» vuelven.
+
+Atajos: F1 cliente, F2 generar, F3 buscar producto, F4 poner en espera,
+F5 borrar, F6/F7 consultar, F8 crear producto/cliente.
+"""
+
+import flet as ft
+
+from controllers import remisionController as remision_controller
+from controllers import ventasController as ventas_controller
+from controllers.esperaController import DocumentosEnEspera
+from ui.componentes import aviso, boton_accion, confirmar
+from ui.shell import Seccion, Contexto
+from utils.buscarCliente import buscar_cliente_view
+from utils.buscarProducto import buscar_producto_view
+from utils.crearP_C import Crear
+from utils.roles import es_facturador
+
+MOTIVO_CON_NOTAS = "Retiro Transformacion"
+
+
+def _remision_nueva() -> dict:
+    return {"productos": [], "cliente": None}
+
+
+def _abrir_dialogo(pagina, dialogo):
+    pagina.overlay.append(dialogo)
+    dialogo.open = True
+    pagina.update()
+
+
+def _texto_cliente(cliente) -> str:
+    if not cliente:
+        return "Sin cliente"
+    return f"{cliente.get('nombre', 'Sin nombre')} - {cliente.get('rol', 'Sin rol')}"
+
+
 def remision(contexto: Contexto) -> Seccion:
     pagina = contexto.pagina
     usuario = contexto.usuario
-#------------------- DATOS -----------------
+    # Nunca guardar espera.actual en una variable: poner_en_espera/retomar lo cambian
+    espera = DocumentosEnEspera(_remision_nueva)
+    consulta = None  # remisión ya guardada que se está viendo (solo lectura)
+    guardadas = []  # lista de remisiones para F6/F7
+    indice = -1
+    opciones = remision_controller.obtener_opciones_remision()
 
-    # Lista de productos agregados a la remisión actual.
-    # Cada producto es un diccionario con: id, nombre, cantidad, unidad,
-    # precio, subtotal, lugar, etc.
-    productos = []
+    # ---------------- CONTROLES ----------------
+    encabezado = ft.Text("Remisión nueva", size=18, weight=ft.FontWeight.BOLD)
+    nombre_cliente = ft.Text("Sin cliente", size=15, weight=ft.FontWeight.BOLD)
+    detalle_consulta = ft.Text("", size=13, visible=False)
+    texto_productos = ft.Text("Productos: 0", size=15)
+    texto_cantidad = ft.Text("Cantidad total: 0", size=15)
+    pestanas = ft.Row(wrap=True, spacing=6, visible=False)
 
-    # Cliente seleccionado actualmente para la remisión.
-    # Se asigna cuando el usuario elige un cliente desde el buscador (F1).
-    cliente_actual = None
-
-    # Lista de remisiones cargadas desde la base de datos para navegación (F6/F7)
-    remisiones = []
-
-    # Índice actual dentro de la lista de remisiones (-1 = ninguna cargada)
-    index_remision = -1
-
-    # Bandera de modo consulta: True cuando se muestra una remisión ya guardada.
-    # En modo consulta no se pueden agregar/modificar productos.
-    modo_consulta = False
-
-    # ID de la remisión que se está consultando actualmente
-    id_remision_actual = None
-
-    # Control para alternar entre crear una nueva remisión en la misma ventana o abrir otra ventana.
-    # Primera pulsación de F4 limpia; segunda pulsación abre nueva ventana.
-    f4_siguiente_abrir_ventana = True
-
-    # Obtener las opciones de tipo de remisión disponibles desde el controlador
-    # (ej: "Retiro Transformación", "Entrega", etc.)
-    opciones_remision = remision_controller.obtener_opciones_remision()
-#-------------------------------------------
-
-    # ---------------- CAMPOS ----------------
-
-    # Logo del SENA en la esquina superior derecha
-    logo = ft.Image(
-        src="Logo_sena.png",
-        width=50,
-        height=50
+    tabla = ft.DataTable(
+        columns=[ft.DataColumn(ft.Text(t)) for t in (
+            "Código", "Producto", "Cantidad", "Unidad", "Precio", "Subtotal", "Empresa", "")],
+        rows=[],
+        border=ft.Border.all(1, ft.Colors.BLACK_26),
+        border_radius=8,
+        vertical_lines=ft.BorderSide(1, ft.Colors.BLACK_12),
+        horizontal_lines=ft.BorderSide(1, ft.Colors.BLACK_26),
     )
 
-    # Título principal del sistema
-    titulo = ft.Text("Sistema POS", size=15, weight="bold")
+    # ---------------- PINTAR ----------------
+    def celda_cantidad(producto, valor):
+        """Campo numérico de la fila; se aplica solo con Enter."""
+        def fijar():
+            if campo.data:  # ya aplicado; la fila se redibujó
+                return
+            numero = ventas_controller.numero_valido(campo.value, 0)
+            if numero is None:
+                aviso(pagina, f"Cantidad no válida para {producto.get('nombre', 'el producto')}.", "error")
+                campo.value = str(valor)
+                pagina.update()
+                return
+            campo.data = True
+            remision_controller.actualizar_cantidad_producto_remision(producto, numero)
+            pintar()
 
-    # Textos del resumen de remisión en el panel derecho.
-    # En remisiones NO se manejan precios, solo conteo y cantidades.
-    subtotal  = ft.Text("Productos: 0", weight="bold")
-    descuento = ft.Text("Cantidad total: 0", weight="bold")
-    total     = ft.Text("Valor: No aplica", weight="bold")
+        def soltar():
+            # Sin Enter no se aplica: el campo vuelve a mostrar lo que se genera
+            if campo.data or (campo.value or "").strip() == str(valor):
+                return
+            campo.value = str(valor)
+            pagina.update()
+            aviso(pagina, "Presiona Enter para aplicar el cambio.", "info")
 
-    # Reloj en tiempo real en la barra superior
-    fecha_hora  = ft.Text("", size=15)
+        campo = ft.TextField(value=str(valor), width=90, dense=True,
+                             on_submit=lambda e: fijar(), on_blur=lambda e: soltar())
+        return ft.DataCell(campo)
 
-    # Campo de solo lectura que muestra el cliente seleccionado
-    nombreCliente = ft.TextField(label="Cliente seleccionado ", width=260, read_only=True)
+    def fila(p, i, editable):
+        cantidad = remision_controller.formatear_cantidad(p.get("cantidad", 1))
+        if editable:
+            c_cantidad = celda_cantidad(p, cantidad)
+            c_quitar = ft.DataCell(ft.IconButton(icon=ft.Icons.CLOSE, icon_color=ft.Colors.RED,
+                                                 tooltip="Quitar línea", on_click=lambda e, i=i: quitar_linea(i)))
+        else:
+            c_cantidad = ft.DataCell(ft.Text(cantidad))
+            c_quitar = ft.DataCell(ft.Text(""))
+        return ft.DataRow(cells=[
+            ft.DataCell(ft.Text(str(p.get("id", "-")))),
+            ft.DataCell(ft.Text(p.get("nombre", "Sin nombre"))),
+            c_cantidad,
+            ft.DataCell(ft.Text(str(p.get("unidad", "UND")))),
+            ft.DataCell(ft.Text(f"${float(p.get('precio', 0)):,.2f}")),
+            ft.DataCell(ft.Text(f"${float(p.get('subtotal', 0)):,.2f}")),
+            ft.DataCell(ft.Text(str(p.get("lugar", "-")))),
+            c_quitar,
+        ])
 
-    # Información del usuario logueado en la barra superior
-    texto_usuario = ft.Text(f"Usuario: {usuario['usuario']}", size=15, weight="bold")
-    texto_nombre  = ft.Text(f"Nombre: {usuario['nombre']}",  size=15, weight="bold")
-
-    # Número de remisión actual
-    numeroFactura = ft.Text("Numero de remision: 0001", size=17, weight="bold")
-
-    # Campo de notas multilinea.
-    # Solo se muestra cuando el tipo de remisión es "Retiro Transformación"
-    # y también se muestra al cargar una remisión guardada que tenga notas.
-    campo_notas = ft.TextField(
-        label="Notas",
-        width=400,
-        multiline=True,
-        max_lines=3,
-        visible=False
-    )
-
-    # Contenedor que muestra la nota de una remisión consultada.
-    # Oculto por defecto, se muestra en modo consulta si hay notas.
-    nota_remision = ft.Container(
-        visible=False,
-        content=ft.Column(
-            [
-                ft.Text("Nota", weight="bold"),
-                ft.Text("", size=13)
-            ],
-            spacing=5
-        )
-    )
-
-    # Texto de fecha de la remisión (visible solo en modo consulta)
-    fecha_remision = ft.Text(
-        "",
-        size=13,
-        weight="bold",
-        visible=False
-    )
-
-    # Texto del usuario que creó la remisión (visible solo en modo consulta)
-    usuarioRemision = ft.Text(
-        "",
-        size=13,
-        weight="bold",
-        visible=False
-    )
-
-    # ---------------- FUNCIONES ----------------
-
-    # Actualiza el resumen de la remisión en el panel derecho.
-    # En remisiones solo se muestran conteos (no hay cálculo económico).
-    def actualizar_totales():
+    def pintar():
+        """Redibuja tabla, pestañas y resumen: la remisión consultada o espera.actual."""
+        if consulta:
+            productos, cliente = consulta["productos"], consulta["cliente"]
+            encabezado.value = f"Remisión #{consulta['id']:04d} - {consulta['tipo']}"
+            detalle_consulta.value = consulta["detalle"]
+        else:
+            productos, cliente = espera.actual["productos"], espera.actual["cliente"]
+            encabezado.value = "Remisión nueva"
+        detalle_consulta.visible = bool(consulta)
+        tabla.rows = [fila(p, i, not consulta) for i, p in enumerate(productos)]
+        nombre_cliente.value = _texto_cliente(cliente)
 
         resumen = remision_controller.calcular_resumen(productos)
+        texto_productos.value = f"Productos: {resumen['productos']}"
+        texto_cantidad.value = f"Cantidad total: {resumen['cantidad_total']}"
 
-        # En remision no se manejan precios, solo conteo y cantidades.
-        subtotal.value = f"Productos: {resumen['productos']}"
-        descuento.value = f"Cantidad total: {resumen['cantidad_total']}"
-        total.value = "Valor: No aplica"
+        pestanas.controls = [ft.FilledButton("Remisión actual", icon=ft.Icons.LOCAL_SHIPPING,
+                                             on_click=lambda e: salir_consulta())] + [
+            ft.OutlinedButton(f"En espera {i + 1} · {len(doc['productos'])} productos", icon=ft.Icons.PAUSE,
+                              on_click=lambda e, i=i: retomar(i))
+            for i, doc in enumerate(espera.en_espera)
+        ]
+        pestanas.visible = espera.cuantos_en_espera() > 0 or bool(consulta)
+        boton_imprimir.visible = bool(consulta)
         pagina.update()
 
-    # Agrega un producto seleccionado desde el buscador a la tabla de remisión.
-    # El producto se procesa a través del controlador y luego se inserta
-    # una nueva fila en la tabla.
-    def agregar_producto_a_tabla(producto):
+    # ---------------- LÍNEAS ----------------
+    def aviso_consultando():
+        aviso(pagina, "Estás consultando una remisión: vuelve a la remisión actual (F4).", "info")
 
-        # No agregar en modo consulta
-        if modo_consulta:
+    def agregar_producto(producto):
+        remision_controller.agregar_producto_a_remision(espera.actual["productos"], producto)
+        pintar()
+
+    def quitar_linea(i):
+        remision_controller.quitar_producto_de_remision(espera.actual["productos"], i)
+        pintar()
+
+    def buscar_producto():
+        if consulta:
+            return aviso_consultando()
+        _abrir_dialogo(pagina, buscar_producto_view(pagina, agregar_producto, mostrar_precio=False))
+
+    def seleccionar_cliente(cliente):
+        espera.actual["cliente"] = cliente
+        pintar()
+
+    def buscar_cliente():
+        if consulta:
+            return aviso_consultando()
+        _abrir_dialogo(pagina, buscar_cliente_view(pagina, seleccionar_cliente))
+
+    def crear_producto_o_cliente():
+        _abrir_dialogo(pagina, Crear(pagina, lambda _opcion: None))
+
+    # ---------------- REMISIONES EN ESPERA ----------------
+    def salir_consulta():
+        nonlocal consulta
+        if consulta:
+            consulta = None
+            pintar()
+
+    def poner_en_espera():
+        if consulta:
+            salir_consulta()
+            return
+        if not espera.actual["productos"]:
+            aviso(pagina, "La remisión está vacía: no hay nada que poner en espera.", "info")
+            return
+        espera.poner_en_espera()
+        pintar()
+        aviso(pagina, f"Remisión en espera. Tienes {espera.cuantos_en_espera()} en espera.", "info")
+
+    def retomar(i):
+        nonlocal consulta
+        consulta = None
+        espera.retomar(i)
+        pintar()
+
+    def borrar():
+        if consulta:
+            if es_facturador(usuario.get("rol")):
+                aviso(pagina, "No tienes permisos para anular remisiones.", "error")
+                return
+            id_remision = consulta["id"]
+
+            def anular(si):
+                nonlocal consulta
+                if not si:
+                    return
+                try:
+                    ok = remision_controller.borrar_remision(id_remision)
+                except Exception as err:
+                    print(f"Error borrando la remisión: {err}")
+                    ok = False
+                if not ok:
+                    aviso(pagina, "No fue posible anular la remisión.", "error")
+                    return
+                aviso(pagina, f"Remisión #{id_remision:04d} anulada.", "info")
+                guardadas.clear()
+                consulta = None
+                pintar()
+
+            confirmar(pagina, f"¿Deseas anular la remisión #{id_remision:04d}?", anular)
+            return
+        if not espera.actual["productos"] and not espera.actual["cliente"]:
             return
 
-        # Cantidad que el usuario quiere agregar
-        cantidad = producto.get("cantidad", 1)
+        def respuesta(si):
+            if si:
+                espera.terminar_actual()
+                pintar()
+                aviso(pagina, "Remisión borrada.", "info")
 
-        # Agregar el producto a la lista a través del controlador
-        producto = remision_controller.agregar_producto_a_remision(productos, producto)
+        confirmar(pagina, "¿Deseas borrar la remisión actual?", respuesta)
 
-        cantidad_texto = remision_controller.formatear_cantidad(
-            cantidad
-        )
+    # ---------------- CONSULTAR ----------------
+    def mostrar_guardada(id_remision):
+        nonlocal consulta
+        try:
+            datos = remision_controller.cargar_remision(id_remision)
+        except Exception as err:
+            print(f"Error cargando la remisión: {err}")
+            datos = None
+        if not datos:
+            aviso(pagina, "No se pudo cargar la remisión.", "error")
+            return
+        cab = datos["remision"]
+        fecha = cab.get("fecha")
+        detalle = (f"Fecha: {fecha.strftime('%d/%m/%Y %H:%M:%S')}\n" if fecha else "") + \
+                  f"Hecha por: {cab.get('nombre_usuario', 'Sin usuario')}\n" + \
+                  f"Cliente: {_texto_cliente(datos.get('cliente'))}"
+        notas = (cab.get("notas") or "").strip()
+        if notas:
+            detalle += f"\nNota: {notas}"
+        consulta = {"id": id_remision, "productos": datos["productos"], "cliente": datos.get("cliente"),
+                    "tipo": cab.get("tipo_remision", ""), "detalle": detalle}
+        pintar()
 
-        # Insertar nueva fila al final de la tabla
-        tabla_productos.rows.append(
-            ft.DataRow(
-                cells=[
-                    # Codigo del producto
-                    ft.DataCell(ft.Text(str(producto.get('id', '-')))),
-                    # Nombre del producto
-                    ft.DataCell(ft.Text(producto.get('nombre', 'Sin nombre'))),
-                    # Cantidad (editable al hacer clic)
-                    ft.DataCell(
-                    ft.TextButton(
-                        content=ft.Text(cantidad_texto),
-                        on_click=lambda e, idx=productos.index(producto): editar_cantidad(idx)
-                    )
-                ),
-                    # Unidad de medida
-                    ft.DataCell(ft.Text(str(producto.get('unidad', 'UND')))),
-                    # Precio unitario (informativo, no se usa para totales)
-                    ft.DataCell(ft.Text(f"${producto.get('precio', 0):,.2f}")),
-                    # Subtotal (informativo)
-                    ft.DataCell(ft.Text(f"${producto.get('subtotal', 0):,.2f}")),
-                    # Empresa/lugar del producto
-                    ft.DataCell(ft.Text(str(producto.get('lugar', '-')))),
-                    # Botón X para eliminar producto
-                    ft.DataCell(
-                    ft.IconButton(
-                        icon=ft.Icons.CLOSE,
-                        icon_color=ft.Colors.RED,
-                        on_click=lambda e, idx=productos.index(producto): eliminar_producto(idx)
-                    )
-                )
-                ]
-            )
-        )
-        # Actualizar el conteo de productos
-        actualizar_totales()
-        tabla_productos.update()
-
-    # Tarea asíncrona que actualiza el reloj cada segundo.
-    # Se ejecuta como tarea de fondo con run_task().
-    # Se detiene automáticamente cuando la vista ya no está activa.
-    async def actualizar_hora():
-
-        # Ciclo infinito mientras la vista siga activa
-        while True:
+    def navegar(paso):
+        nonlocal indice
+        if not guardadas:
             try:
-                # Si el texto todavia no esta en la pagina espero un momento
-                if fecha_hora.page is None:
-                    await asyncio.sleep(0.1)
-                    continue
-            except RuntimeError:
-                await asyncio.sleep(0.1)
-                continue
-            try:
-                # Coloco la fecha y hora actual en formato 12 horas
-                fecha_hora.value = datetime.now().strftime("%d/%m/%Y %I:%M:%S %p")
-                fecha_hora.update()
-            except RuntimeError:
-                # Si la vista ya no existe corto el ciclo
-                break
-            await asyncio.sleep(1)
+                guardadas.extend(remision_controller.listar_remisiones())
+            except Exception as err:
+                print(f"Error listando remisiones: {err}")
+                aviso(pagina, "No se pudieron consultar las remisiones.", "error")
+                return
+            if not guardadas:
+                aviso(pagina, "Todavía no hay remisiones guardadas.", "info")
+                return
+            indice = 0 if paso >= 0 else len(guardadas) - 1
+        else:
+            indice = (indice + paso) % len(guardadas)
+        mostrar_guardada(guardadas[indice]["id_remision"])
 
-    # Callback que se ejecuta después de seleccionar el tipo de remisión
-    # y confirmar la generación. Guarda la remisión en la BD y genera el PDF.
-    def confirmar_remision(tipo_remision, notas=""):
-        resultado = remision_controller.confirmar_remision(
-            tipo_remision=tipo_remision,
-            productos=productos,
-            cliente=cliente_actual,
-            usuario=usuario,
-            notas=notas
-        )
+    def imprimir_consultada():
+        if not consulta:
+            return
+        try:
+            ok = remision_controller.imprimir_remision_consultada(consulta["id"], usuario)
+        except Exception as err:
+            print(f"Error imprimiendo la remisión: {err}")
+            ok = False
+        aviso(pagina, f"Remisión #{consulta['id']:04d} enviada a imprimir." if ok
+              else "No se pudo imprimir la remisión.", "info" if ok else "error")
 
+    # ---------------- GENERAR ----------------
+    def esta_abierta(doc):
+        return espera.actual is doc or any(d is doc for d in espera.en_espera)
+
+    def cerrar_remision(doc):
+        """Saca de la pantalla (o de la espera) la remisión que se acaba de guardar."""
+        if espera.actual is doc:
+            espera.terminar_actual()
+        else:
+            espera.quitar(doc)
+
+    def guardar_remision(doc, tipo, notas):
+        # El diálogo puede llamar dos veces: una remisión ya cerrada o en curso no se guarda otra vez
+        if doc.get("guardando") or not esta_abierta(doc):
+            return
+        doc["guardando"] = True
+        try:
+            resultado = remision_controller.confirmar_remision(
+                tipo_remision=tipo, productos=doc["productos"], cliente=doc["cliente"],
+                usuario=usuario, notas=notas)
+        except Exception as err:
+            print(f"Error al guardar la remisión: {err}")
+            doc["guardando"] = False
+            aviso(pagina, "No fue posible guardar la remisión (¿base de datos sin conexión?). "
+                          "La remisión sigue abierta.", "error")
+            return
         if not resultado:
-            print("Error al guardar la remision")
-            mostrar_notificacion(pagina, "No fue posible guardar la remisión.", error=True)
+            doc["guardando"] = False
+            aviso(pagina, "No fue posible guardar la remisión. La remisión sigue abierta.", "error")
             return
+        cerrar_remision(doc)
+        guardadas.clear()  # la lista de F6/F7 ya quedó vieja
+        pintar()
+        numero = resultado["id_remision"]
+        if resultado.get("ruta_pdf"):
+            aviso(pagina, f"Remisión #{numero} guardada.", "exito")
+        else:
+            aviso(pagina, f"Remisión #{numero} guardada, pero no se pudo generar el PDF.", "info")
 
-        print(f"Remision {resultado['id_remision']} guardada")
-        print(f"PDF: {resultado['ruta_pdf']}")
-        # Limpiar la vista después de generar exitosamente
-        limpiar_factura()
-        mostrar_notificacion(
-            pagina, f"Remisión #{resultado['id_remision']} guardada correctamente."
+    dialogo = None
+
+    def generar():
+        nonlocal dialogo
+        if consulta:
+            return aviso_consultando()
+        doc = espera.actual  # la remisión que se genera, aunque luego cambie la pantalla
+        if not doc["productos"]:
+            aviso(pagina, "Agrega productos antes de generar la remisión.", "info")
+            return
+        if dialogo is not None and dialogo.open:  # F2 o clic repetido
+            return
+        pintar()  # lo visible es lo que se genera
+
+        campo_notas = ft.TextField(label="Notas", width=400, multiline=True, max_lines=3,
+                                   visible=True)  # el motivo inicial lleva notas
+        motivo = ft.RadioGroup(
+            value=MOTIVO_CON_NOTAS,
+            content=ft.Column([ft.Radio(value=o, label=o) for o in opciones], spacing=6),
         )
 
-    # ---------------- GENERAR REMISIÓN (F2) ----------------
-
-    # Variable para guardar la referencia al diálogo modal de tipo de remisión.
-    dialog_remision = None
-
-    # Abre el diálogo modal de selección de tipo de remisión.
-    # El usuario elige entre las opciones configuradas (ej: "Retiro Transformación")
-    # y puede agregar notas opcionales. Al confirmar se genera el PDF.
-    def facturar():
-        nonlocal dialog_remision
-
-        # No generar en modo consulta
-        if modo_consulta:
-            print("No se puede generar remision en modo consulta")
-            return
-        # No generar sin productos
-        if not productos:
-            print("No hay productos en la remision")
-            return
-
-        # Función para cerrar el diálogo (Esc lo cierra desde la carcasa)
-        def cerrar_dialogo(e=None):
-            dialog_remision.open = False
+        def cambio_motivo(e):
+            campo_notas.visible = motivo.value == MOTIVO_CON_NOTAS
+            campo_notas.value = ""
             pagina.update()
 
-        # Crear grupo de radio buttons con los tipos de remisión disponibles
-        tipo_remision = ft.RadioGroup(
-            value="Retiro Transformacion",
-            content=ft.Column(
-                [ft.Radio(value=opcion, label=opcion) for opcion in opciones_remision],
-                spacing=6
-            )
-        )
+        motivo.on_change = cambio_motivo
 
-        # Callback cuando cambia la selección de tipo de remisión.
-        # Muestra el campo de notas solo para "Retiro Transformación".
-        def seleccionar_tipo(e):
-            campo_notas.visible = (e.control.value == "Retiro Transformacion")
-            campo_notas.value = ""  # Limpiar notas al cambiar tipo
+        def cerrar(e=None):
+            dialogo.open = False
             pagina.update()
 
-        tipo_remision.on_change = seleccionar_tipo
+        def aceptar(e=None):
+            if not dialogo.open:  # Enter repetido
+                return
+            cerrar()
+            guardar_remision(doc, motivo.value, campo_notas.value if campo_notas.visible else "")
 
-        # Función para generar la remisión (se ejecuta al hacer clic en "Generar PDF")
-        def generar(e=None):
-            cerrar_dialogo()
-            # Obtener notas solo si el campo está visible
-            notas = campo_notas.value if campo_notas.visible else ""
-            confirmar_remision(tipo_remision.value, notas)
-
-        # Inicializar campo de notas para el diálogo
-        campo_notas.value = ""
-        campo_notas.visible = True
-
-        # Construir el diálogo modal con las opciones de tipo y campo de notas
-        dialog_remision = ft.AlertDialog(
+        dialogo = ft.AlertDialog(
             modal=True,
-            title=ft.Text("Generar remision", weight="bold"),
-            content=ft.Container(
-                width=430,
-                content=ft.Column(
-                    [
-                        ft.Text("Selecciona el motivo de la remision:"),
-                        tipo_remision,
-                        campo_notas,
-                    ],
-                    spacing=10
-                )
-            ),
+            title=ft.Text("Generar remisión", weight=ft.FontWeight.BOLD),
+            content=ft.Container(width=430, content=ft.Column(
+                [ft.Text("Selecciona el motivo de la remisión:"), motivo, campo_notas], spacing=10)),
             actions=[
-                # Botón cancelar
-                ft.TextButton("Cancelar", on_click=cerrar_dialogo),
-                # Botón generar PDF (verde)
-                ft.Button(
-                    "Generar PDF",
-                    bgcolor=ft.Colors.GREEN,
-                    color=ft.Colors.WHITE,
-                    on_click=generar
-                )
+                ft.TextButton("Cancelar", on_click=cerrar),
+                boton_accion("Generar PDF", ft.Icons.PICTURE_AS_PDF, aceptar, tipo="cobrar"),
             ],
-            actions_alignment=ft.MainAxisAlignment.END
+            actions_alignment=ft.MainAxisAlignment.END,
         )
 
         # Teclado del diálogo (lo enruta la carcasa): Esc cierra, Enter genera.
         def teclado_dialogo(e):
-            if not dialog_remision.open:
+            if not dialogo.open:
                 return
             if e.key == "Escape":
-                cerrar_dialogo()
+                cerrar()
             elif e.key == "Enter":
-                generar()
+                aceptar()
 
-        dialog_remision.al_teclado = teclado_dialogo
-
-        # Mostrar el diálogo como overlay
-        pagina.overlay.append(dialog_remision)
-        dialog_remision.open = True
-        pagina.update()
-
-
-    # Permite editar la cantidad de un producto haciendo clic en la celda.
-    # Reemplaza el texto por un TextField editable. Al presionar Enter
-    # se guarda el nuevo valor y se actualiza la tabla.
-    def editar_cantidad(index):
-
-        # Los Aprendices no pueden editar en modo consulta
-        if modo_consulta and es_facturador(usuario.get("rol")):
-            return
-
-        producto = productos[index]
-        # Campo temporal con la cantidad actual
-        campo = ft.TextField(
-            value=str(producto["cantidad"]),
-            autofocus=True,
-            width=120
-        )
-        def guardar(e):
-            try:
-                nueva_cantidad = float(campo.value)
-                # Actualizar cantidad en el controlador
-                remision_controller.actualizar_cantidad_producto_remision(producto, nueva_cantidad)
-                # Restaurar celda de cantidad con valor formateado
-                tabla_productos.rows[index].cells[2] = ft.DataCell(
-                    ft.TextButton(
-                        content=ft.Text(
-                            remision_controller.formatear_cantidad(
-                                nueva_cantidad
-                            )
-                        ),
-                        on_click=lambda e: editar_cantidad(index)
-                    )
-                )
-                # Actualizar celda de subtotal
-                tabla_productos.rows[index].cells[5] = ft.DataCell(
-                    ft.Text(
-                        f"${producto['subtotal']:,.2f}"
-                    )
-                )
-                actualizar_totales()
-                pagina.update()
-
-            except:
-                pass
-        # Reemplazar celda con campo editable
-        tabla_productos.rows[index].cells[2] = ft.DataCell(campo)
-        campo.on_submit = guardar
-        pagina.update()
-
-    # Elimina un producto de la tabla de remisión por su índice.
-    # Reconstruye toda la tabla desde cero para mantener los índices correctos.
-    def eliminar_producto(index):
-
-        # No eliminar en modo consulta
-        if modo_consulta:
-            return
-
-        # Quitar de la lista
-        productos.pop(index)
-
-        # Reconstruir todas las filas de la tabla
-        tabla_productos.rows.clear()
-
-        for i, p in enumerate(productos):
-            cantidad_texto = remision_controller.formatear_cantidad(
-                p["cantidad"]
-            )
-            tabla_productos.rows.append(
-                ft.DataRow(
-                    cells=[
-                        # Codigo
-                        ft.DataCell(
-                            ft.Text(str(p.get("id", "-")))
-                        ),
-                        # Nombre
-                        ft.DataCell(
-                            ft.Text(p.get("nombre", "Sin nombre"))
-                        ),
-                        # Cantidad (editable)
-                        ft.DataCell(
-                            ft.TextButton(
-                                content=ft.Text(cantidad_texto),
-                                on_click=lambda e, idx=i: editar_cantidad(idx)
-                            )
-                        ),
-                        # Unidad
-                        ft.DataCell(
-                            ft.Text(str(p.get("unidad", "UND")))
-                        ),
-                        # Precio
-                        ft.DataCell(
-                            ft.Text(f"${p.get('precio', 0):,.2f}")
-                        ),
-                        # Subtotal
-                        ft.DataCell(
-                            ft.Text(f"${p.get('subtotal', 0):,.2f}")
-                        ),
-                        # Empresa
-                        ft.DataCell(
-                            ft.Text(str(p.get('lugar', '-')))
-                        ),
-                        # Botón X para eliminar
-                        ft.DataCell(
-                            ft.IconButton(
-                                icon=ft.Icons.CLOSE,
-                                icon_color=ft.Colors.RED,
-                                on_click=lambda e, idx=i: eliminar_producto(idx)
-                            )
-                        )
-                    ]
-                )
-            )
-
-        # Recalcular totales después de eliminar
-        actualizar_totales()
-
-        pagina.update()
-
-
-    # Resetea toda la vista a su estado inicial para comenzar una nueva remisión.
-    # Limpia productos, cliente, tabla, campos de texto, notas y totales.
-    def limpiar_factura():
-
-        nonlocal productos
-        nonlocal modo_consulta
-        nonlocal id_remision_actual
-        nonlocal cliente_actual
-
-        # Vaciar lista de productos y cliente
-        productos = []
-        cliente_actual = None
-
-        # Limpiar filas de la tabla
-        tabla_productos.rows.clear()
-
-        # Ocultar campos de usuario de la remisión consultada
-        usuarioRemision.value = ""
-        usuarioRemision.visible = False
-
-        # Vaciar campo de cliente
-        nombreCliente.value = ""
-
-        # Resetear número de remisión
-        numeroFactura.value = "Numero de remision: Nueva"
-
-        # Ocultar nota de remisión consultada
-        nota_remision.visible = False
-        nota_remision.content.controls[1].value = ""
-
-        # Ocultar fecha de remisión consultada
-        fecha_remision.value = ""
-        fecha_remision.visible = False
-
-        # Recalcular totales (quedará en 0)
-        actualizar_totales()
-
-        # Salir del modo consulta
-        modo_consulta = False
-        id_remision_actual = None
-
-        # Ocultar botón de imprimir (solo visible en modo consulta)
-        btn_imprimir_consulta.visible = False
-
-        pagina.update()
-
-    # Carga una remisión existente desde la base de datos por su ID.
-    # Reconstruye la tabla, muestra datos del cliente, usuario, fecha,
-    # notas y el tipo de remisión.
-    # Retorna True si se cargó correctamente, False si hubo error.
-    def cargar_remision_actual(id_remision):
-        nonlocal productos, modo_consulta, id_remision_actual
-
-        # Solicitar datos al controlador
-        datos = remision_controller.cargar_remision(id_remision)
-        if not datos:
-            return False
-
-        remision_actual = datos["remision"]
-
-        # Mostrar las notas de la remisión en el campo de notas
-        campo_notas.value = remision_actual.get("notas", "")
-        campo_notas.visible = True
-
-        # Mostrar fecha de la remisión
-        fecha = remision_actual.get("fecha")
-
-        if fecha:
-            fecha_remision.value = (
-                "Fecha: " +
-                fecha.strftime("%d/%m/%Y %H:%M:%S")
-            )
-            fecha_remision.visible = True
-
-        # Mostrar quién realizó la remisión
-        usuarioRemision.value = (
-            f"Hecha por: {remision_actual.get('nombre_usuario', 'Sin usuario')}"
-        )
-        usuarioRemision.visible = True
-
-        cliente = datos["cliente"]
-        productos = datos["productos"]
-
-        # Limpiar y reconstruir la tabla
-        tabla_productos.rows.clear()
-        for i, producto in enumerate(productos):
-            cantidad_texto = remision_controller.formatear_cantidad(
-                producto["cantidad"]
-            )
-            tabla_productos.rows.append(
-                ft.DataRow(
-                    cells=[
-                        # Codigo
-                        ft.DataCell(
-                            ft.Text(str(producto.get("id", "-")))
-                        ),
-                        # Nombre
-                        ft.DataCell(
-                            ft.Text(producto.get("nombre", "Sin nombre"))
-                        ),
-                        # Cantidad (editable)
-                        ft.DataCell(
-                            ft.TextButton(
-                                content=ft.Text(cantidad_texto),
-                                on_click=lambda e, idx=i: editar_cantidad(idx)
-                            )
-                        ),
-                        # Unidad
-                        ft.DataCell(
-                            ft.Text(producto.get("unidad", "UND"))
-                        ),
-                        # Precio
-                        ft.DataCell(
-                            ft.Text(
-                                f"${producto.get('precio', 0):,.2f}"
-                            )
-                        ),
-                        # Subtotal
-                        ft.DataCell(
-                            ft.Text(
-                                f"${producto.get('subtotal', 0):,.2f}"
-                            )
-                        ),
-                        # Empresa
-                        ft.DataCell(
-                            ft.Text(str(producto.get("lugar", "-")))
-                        ),
-                        # Botón X (deshabilitado en modo consulta)
-                        ft.DataCell(
-                            ft.IconButton(
-                                icon=ft.Icons.CLOSE,
-                                icon_color=ft.Colors.RED,
-                                on_click=lambda e, idx=i: eliminar_producto(idx),
-                                disabled=modo_consulta
-                            )
-                        )
-                    ]
-                )
-            )
-        # Mostrar nombre del cliente
-        nombreCliente.value = (
-            f"{cliente['nombre']} - {cliente['rol']}"
-            if cliente else "Sin cliente"
-        )
-        # Mostrar número de remisión con el tipo incluido
-        numeroFactura.value = (
-            f"Numero de remision: "
-            f"{id_remision:04d} - "
-            f"{remision_actual['tipo_remision']}"
-        )
-        # Mostrar notas si existen
-        notas = (remision_actual.get("notas") or "").strip()
-        nota_remision.visible = bool(notas)
-        nota_remision.content.controls[1].value = notas
-
-        actualizar_totales()
-
-        # Activar modo consulta
-        modo_consulta = True
-        id_remision_actual = id_remision
-
-        # Mostrar botón de imprimir
-        btn_imprimir_consulta.visible = True
-        pagina.update()
-        return True
-    
-    # Genera el PDF de la remisión consultada y lo envía a imprimir.
-    # Solo funciona si hay una remisión cargada en modo consulta.
-    def imprimir_remision_consultada():
-        if not modo_consulta or id_remision_actual is None:
-            print("Primero consulta una remision para imprimirla")
-            return
-
-        # Delegar al controlador la generación del PDF
-        resultado = remision_controller.imprimir_remision_consultada(
-            id_remision_actual,
-            usuario
-        )
-
-        if not resultado:
-            print("No se pudo imprimir la remision consultada")
-            return
-
-        print(f"Remision {id_remision_actual} enviada a imprimir")
-
-    # Maneja la pulsación de F4 para nueva remisión.
-    # Primera vez: limpia la remisión actual en la misma ventana.
-    # Segunda vez: abre una nueva ventana con la vista de remisiones.
-    def nueva_remision():
-        nonlocal index_remision, modo_consulta, f4_siguiente_abrir_ventana
-
-        # Si ya se usó el cambio anterior, abro una segunda ventana
-        if not f4_siguiente_abrir_ventana:
-            abrir_nueva_instancia("remision", usuario)
-            f4_siguiente_abrir_ventana = True
-            return
-
-        # Si es la primera vez, limpio la remisión actual y preparo una nueva en la misma ventana
-        remisiones.clear()
-        index_remision = -1
-        modo_consulta = False
-        limpiar_factura()
-        # Marcar que la próxima pulsación abrirá ventana nueva
-        f4_siguiente_abrir_ventana = False
-
-    # Navega a la siguiente remisión guardada (F6).
-    # Usa navegación circular.
-    def siguiente_remision():
-        nonlocal index_remision
-        if not remisiones:
-            cargar_lista_remisiones()
-            return
-        index_remision = (index_remision + 1) % len(remisiones)
-        cargar_remision_actual(remisiones[index_remision]['id_remision'])
-
-    # Navega a la remisión anterior guardada (F7).
-    # Usa navegación circular.
-    def anterior_remision():
-        nonlocal index_remision
-        if not remisiones:
-            cargar_lista_remisiones()
-            return
-        index_remision = (index_remision - 1) % len(remisiones)
-        cargar_remision_actual(remisiones[index_remision]['id_remision'])
-
-    # Carga la lista completa de remisiones desde la base de datos
-    # y muestra la primera de la lista.
-    def cargar_lista_remisiones():
-        nonlocal remisiones, index_remision
-        remisiones = remision_controller.listar_remisiones()
-        if remisiones:
-            index_remision = 0
-            cargar_remision_actual(remisiones[0]['id_remision'])
-        else:
-            limpiar_factura()
-
-    # Borra o anula la remisión actual según el modo:
-    # - Modo nueva remisión: simplemente limpia la tabla
-    # - Modo consulta: anula la remisión (requiere permisos)
-    # Muestra un diálogo de confirmación antes de ejecutar la acción.
-    def borrar_remision_actual():
-        nonlocal index_remision
-        # -----------------------------
-        # NUEVA REMISIÓN
-        # -----------------------------
-        if not modo_consulta:
-            mensaje = "¿Deseas limpiar la remision actual?"
-        # -----------------------------
-        # MODO CONSULTA - ANULAR REMISIÓN
-        # -----------------------------
-        else:
-            # Los Aprendices no tienen permisos para anular
-            if es_facturador(usuario.get("rol")):
-                snack = ft.SnackBar(
-                    content=ft.Text(
-                        "No tienes permisos para anular remisiones"
-                    ),
-                    bgcolor=ft.Colors.RED
-                )
-                pagina.overlay.append(snack)
-                snack.open = True
-                pagina.update()
-                return
-
-            mensaje = f"¿Deseas anular la remision #{id_remision_actual:04d}?"
-        # -----------------------------
-        # CONFIRMACIÓN GENERAL
-        # -----------------------------
-        def on_confirmar(confirmado):
-            if not confirmado:
-                return
-            # LIMPIAR - modo nueva remisión
-            if not modo_consulta:
-                limpiar_factura()
-                snack = ft.SnackBar(
-                    content=ft.Text("Remision limpiada"),
-                    bgcolor=ft.Colors.BLUE
-                )
-                pagina.overlay.append(snack)
-                snack.open = True
-                pagina.update()
-                return
-            # ANULAR - modo consulta
-            if id_remision_actual is None:
-                return
-            if remision_controller.borrar_remision(id_remision_actual):
-                snack = ft.SnackBar(
-                    content=ft.Text("Remision anulada"),
-                    bgcolor=ft.Colors.RED
-                )
-                pagina.overlay.append(snack)
-                snack.open = True
-                # Recargar lista después de anular
-                remisiones.clear()
-                index_remision = -1
-                cargar_lista_remisiones()
-
-        # Mostrar diálogo de confirmación
-        dialog = confirmar_view(
-            pagina,
-            mensaje,
-            on_confirmar
-        )
-        pagina.overlay.append(dialog)
-        dialog.open = True
-        pagina.update()
-
-    # Abre el diálogo de búsqueda de productos (F3).
-    # Se pasa mostrar_precio=False porque en remisiones no se manejan precios
-    # en la búsqueda (aunque el precio sí se muestra en la tabla).
-    def buscar_producto():
-        if modo_consulta:
-            return
-        dialog = buscar_producto_view(pagina, agregar_producto_a_tabla, mostrar_precio=False)
-        pagina.overlay.append(dialog)
-        dialog.open = True
-        pagina.update()
-
-    # Callback que se ejecuta cuando el usuario selecciona un cliente
-    # desde el diálogo de búsqueda. Actualiza el campo de cliente en pantalla.
-    def seleccionar_cliente(cliente):
-        nonlocal cliente_actual
-        cliente_actual = cliente
-        nombre = cliente.get("nombre", "Sin nombre")
-        rol = cliente.get("rol", "Sin rol")
-        nombreCliente.value = f"{nombre} - {rol}"
-        pagina.update()
-    
-
-    # Abre el diálogo de búsqueda de clientes (F1).
-    # Se pasa `seleccionar_cliente` como callback.
-    def buscar_cliente():
-        if modo_consulta:
-            return
-        dialog = buscar_cliente_view(pagina, seleccionar_cliente)
-        pagina.overlay.append(dialog)
-        dialog.open = True
-        pagina.update()
-
-    # Abre el diálogo de creación rápida de productos o clientes (F8).
-    def crearP_C():
-        dialog = Crear(pagina, lambda _opcion: None)
-        pagina.overlay.append(dialog)
-        dialog.open = True
-        pagina.update()
-
+        dialogo.al_teclado = teclado_dialogo
+        _abrir_dialogo(pagina, dialogo)
 
     # ---------------- TECLADO ----------------
+    acciones = {
+        "F1": buscar_cliente,
+        "F2": generar,
+        "F3": buscar_producto,
+        "F4": poner_en_espera,
+        "F5": borrar,
+        "F6": lambda: navegar(1),
+        "F7": lambda: navegar(-1),
+        "F8": crear_producto_o_cliente,
+    }
 
-    # Handler principal de atajos de teclado para la vista de remisiones.
     def teclado(e: ft.KeyboardEvent) -> bool:
-
-        # F2 → Generar remisión (abre diálogo de tipo)
-        if e.key == "F2":
-            facturar()
-
-        # F3 → Abrir búsqueda de productos
-        elif e.key == "F3":
-            buscar_producto()
-
-        # F1 → Abrir búsqueda de clientes
-        elif e.key == "F1":
-            buscar_cliente()
-
-        # F4 → Nueva remisión (limpiar o abrir nueva ventana)
-        elif e.key == "F4":
-            nueva_remision()
-
-        # F5 → Borrar/Anular remisión actual
-        elif e.key == "F5":
-            borrar_remision_actual()
-
-        # F6 → Siguiente remisión guardada
-        elif e.key == "F6":
-            siguiente_remision()
-
-        # F7 → Anterior remisión guardada
-        elif e.key == "F7":
-            anterior_remision()
-        
-        # F8 → Crear producto o cliente
-        elif e.key == "F8":
-            crearP_C()
-
-        else:
+        accion = acciones.get(e.key)
+        # Alt+F4, Ctrl+F5... no son atajos de Remisiones
+        modificador = any(getattr(e, m, False) for m in ("ctrl", "alt", "shift", "meta"))
+        if not accion or modificador:
             return False
+        accion()
         return True
 
-
-    # ---------------- BOTONES ----------------
-
-    # Botón para volver a Vender
-    Volver_menu = ft.Button("Volver a Vender", on_click=lambda _: contexto.ir_a("vender"))
-
-    # Botón para abrir búsqueda de productos (atajo: F3)
-    btn_buscar_producto = ft.Button(
-        "Buscar producto [F3]",
-        on_click=lambda _: buscar_producto(),
-        width=203,
-        height=40,
-        style=ft.ButtonStyle(
-            shape=ft.RoundedRectangleBorder(radius=10),
-            text_style=ft.TextStyle(size=15, weight="bold")
-        )
-    )
-
-    # Botón para generar la remisión (atajo: F2).
-    # Color verde para indicar acción de confirmación.
-    btn_facturar = ft.Button(
-        "Generar [F2]",
-        on_click=lambda _: facturar(),
-        bgcolor=ft.Colors.GREEN,
-        color=ft.Colors.WHITE,
-        width=200,
-        height=40,
-        style=ft.ButtonStyle(
-            shape=ft.RoundedRectangleBorder(radius=10),
-            text_style=ft.TextStyle(size=15, weight="bold")
-        )
-    )
-
-    # Botón para abrir búsqueda de clientes (atajo: F1)
-    btn_buscar_cliente = ft.Button(
-        "Buscar Cliente [F1]",
-        on_click=lambda _: buscar_cliente(),
-        width=187,
-        height=40,
-        style=ft.ButtonStyle(
-            shape=ft.RoundedRectangleBorder(radius=10),
-            text_style=ft.TextStyle(size=15, weight="bold")
-        )
-    )
-    
-    # Botón para crear producto o cliente (atajo: F8)
-    btn_registrar_cliente = ft.Button(
-        "Crear P/C [F8]",
-        on_click=lambda _: crearP_C(),
-        width=190,
-        height=40,
-        style=ft.ButtonStyle(
-            shape=ft.RoundedRectangleBorder(radius=10),
-            text_style=ft.TextStyle(size=15, weight="bold")
-        )
-    )
-
-    # Botón para nueva remisión (atajo: F4).
-    # Primera pulsación: limpia. Segunda: abre nueva ventana.
-    btn_nueva_factura = ft.Button(
-        "Nueva Remision [F4]",
-        on_click=lambda _: nueva_remision(),
-        width=210,
-        height=40,
-        style=ft.ButtonStyle(
-            shape=ft.RoundedRectangleBorder(radius=10),
-            text_style=ft.TextStyle(size=15, weight="bold")
-        )
-    )
-
-    # Botón para cargar y consultar remisiones guardadas (atajos: F6/F7)
-    btn_consultar = ft.Button(
-        "Consultar [F6/F7]",
-        on_click=lambda _: cargar_lista_remisiones(),
-        width=200,
-        height=40,
-        style=ft.ButtonStyle(
-            shape=ft.RoundedRectangleBorder(radius=10),
-            text_style=ft.TextStyle(size=15, weight="bold")
-        )
-    )
-
-    # Botón para imprimir la remisión consultada.
-    # Solo visible en modo consulta. Color azul para diferenciar.
-    btn_imprimir_consulta = ft.Button(
-        "Imprimir consulta",
-        on_click=lambda _: imprimir_remision_consultada(),
-        width=200,
-        height=40,
-        visible=False,
-        bgcolor=ft.Colors.BLUE,
-        color=ft.Colors.WHITE,
-        style=ft.ButtonStyle(
-            shape=ft.RoundedRectangleBorder(radius=10),
-            text_style=ft.TextStyle(size=15, weight="bold")
-        )
-    )
-
-    # Botón para borrar/anular remisión (atajo: F5).
-    # Color rojo para indicar acción destructiva.
-    btn_borrarFactura = ft.Button(
-        "Borrar [F5]",
-        on_click=lambda _: borrar_remision_actual(),
-        width=200,
-        height=40,
-        bgcolor=ft.Colors.RED,
-        color=ft.Colors.WHITE,
-        style=ft.ButtonStyle(
-            shape=ft.RoundedRectangleBorder(radius=10),
-            text_style=ft.TextStyle(size=15, weight="bold")
-        )
-    )
-
-    # ---------------- TABLA PRODUCTOS ----------------
-
-    # Tabla principal de productos de la remisión.
-    # Columnas: Codigo, Producto, Cantidad (editable), Unidad,
-    #           Precio, Subtotal, Empresa, Acciones (botón X).
-    # A diferencia de ventas/compras, NO hay columna de descuento.
-    tabla_productos = ft.DataTable(
-        columns=[
-            ft.DataColumn(ft.Text("Codigo")),
-            ft.DataColumn(ft.Text("Producto")),
-            ft.DataColumn(ft.Text("Cantidad")),
-            ft.DataColumn(ft.Text("Unidad")),
-            ft.DataColumn(ft.Text("Precio")),
-            ft.DataColumn(ft.Text("Subtotal")),
-            ft.DataColumn(ft.Text("Empresa")),
-            ft.DataColumn(ft.Text("")), # Columna para el botón eliminar
-        ],
-        rows=[],
-        border=ft.Border.all(1, ft.Colors.BLACK),
-        border_radius=10,
-        vertical_lines=ft.BorderSide(1, ft.Colors.BLACK_26),
-        horizontal_lines=ft.BorderSide(1, ft.Colors.BLACK),
-    )
-
-    # ---------------- PANELES ----------------
-
-    # Panel izquierdo: encabezado, botones de acción, campo de cliente
-    # y tabla de productos con scroll automático.
-    panel_izquierdo = ft.Container(
-        expand=True,
-        bgcolor=ft.Colors.WHITE,
-        border=ft.Border.all(1, ft.Colors.BLACK),
-        border_radius=10,
-        padding=20,
-        content=ft.Column(
-            [
-                # Encabezado: título "Nueva remision" y número
-                ft.Row(
-                    [
-                        ft.Text(
-                            "Nueva remision",
-                            weight="bold",
-                            size=17
-                        ),
-                        numeroFactura,
-                    ],
-                    alignment=ft.MainAxisAlignment.SPACE_BETWEEN
-                ),
-
-                # Fila de botones principales
-                ft.Row(
-                    [
-                        btn_nueva_factura,
-                        btn_buscar_producto,
-                        btn_buscar_cliente,
-                        btn_registrar_cliente
-                    ],
-                    spacing=5
-                ),
-                ft.Divider(),
-                # Fila con título y campo de cliente
-                ft.Row(
-                    [
-                        ft.Text(
-                            "Productos agregados",
-                            size=15,
-                            weight="bold"
-                        ),
-                        nombreCliente
-                    ],
-                    spacing=20,
-                    alignment=ft.MainAxisAlignment.SPACE_BETWEEN
-                ),
-                # Tabla con scroll automático vertical y horizontal
-                ft.Container(
-                    expand=True,
-                    border_radius=10,
-                    content=ft.Column(
-                        expand=True,
-                        scroll=ft.ScrollMode.AUTO,
-                        controls=[
-                            ft.Row(
-                                scroll=ft.ScrollMode.AUTO,
-                                controls=[
-                                    tabla_productos
-                                ]
-                            )
-                        ]
-                    )
-                )
-            ],
-            expand=True,
-            spacing=20
-        )
-    )
-
-    # Panel derecho: resumen de remisión, nota, fecha, usuario,
-    # y botones de acción secundarios. Ancho fijo de 230px.
-    panel_derecho = ft.Container(
-        width=230,
-        bgcolor=ft.Colors.WHITE,
-        border=ft.Border.all(1, ft.Colors.BLACK),
-        border_radius=10,
-        padding=20,
-        content=ft.Column(
-            [
-                # Título del resumen
-                ft.Text("Resumen de remision", weight="bold", size=17),
-
-                # Contadores (no precios)
-                subtotal,
-                descuento,
-
-                ft.Divider(),
-
-                # Nota visible solo si hay notas cargadas
-                nota_remision,
-                # Fecha visible solo en modo consulta
-                fecha_remision,
-                # Usuario que hizo la remisión
-                usuarioRemision,
-
-                ft.Divider(),
-
-                # Botón generar remisión (verde, centrado)
-                ft.Row(
-                    btn_facturar,
-                    spacing=10,
-                    alignment=ft.MainAxisAlignment.CENTER,
-                    vertical_alignment=ft.CrossAxisAlignment.CENTER
-                ),
-                # Botón consultar remisiones guardadas
-                ft.Row(
-                    btn_consultar,
-                    spacing=10,
-                    alignment=ft.MainAxisAlignment.CENTER,
-                    vertical_alignment=ft.CrossAxisAlignment.CENTER
-                ),
-                # Botón imprimir (oculto por defecto)
-                ft.Row(
-                    btn_imprimir_consulta,
-                    spacing=10,
-                    alignment=ft.MainAxisAlignment.CENTER,
-                    vertical_alignment=ft.CrossAxisAlignment.CENTER
-                ),
-                # Botón borrar/anular (rojo)
-                ft.Row(
-                    btn_borrarFactura,
-                    spacing=10,
-                    alignment=ft.MainAxisAlignment.CENTER,
-                    vertical_alignment=ft.CrossAxisAlignment.CENTER
-                )
-            ],
-            spacing=20
-        )
-    )
-
     # ---------------- LAYOUT ----------------
+    def boton(texto, icono, atajo, tipo="normal"):
+        return boton_accion(texto, icono, lambda e: acciones[atajo](), atajo, tipo)
 
-    # Layout principal: barra superior + cuerpo dividido en dos paneles
-    contenido = (
-        ft.Column(
-            [
-                # Barra superior: logo, título, usuario, reloj y botón volver
-                ft.Container(
-                    bgcolor=ft.Colors.WHITE,
-                    border=ft.Border.all(1, ft.Colors.BLACK),
-                    padding=ft.Padding.symmetric(horizontal=20, vertical=10),
-                    content=ft.Row(
-                        [
-                            ft.Row(
-                                [
-                                    titulo,
-                                    texto_usuario,
-                                    texto_nombre,
-                                    fecha_hora,
-                                    Volver_menu,
-                                ],
-                                spacing=15,
-                                vertical_alignment=ft.CrossAxisAlignment.CENTER,
-                                expand=True,
-                                alignment=ft.MainAxisAlignment.CENTER
-                            ),
-                            logo
-                        ],
-                        alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
-                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
-                        expand=True
-                    )
-                ),
-                # Cuerpo principal: panel izquierdo (tabla) + panel derecho (resumen)
-                ft.Row(
-                    [
-                        panel_izquierdo,
-                        panel_derecho
-                    ],
-                    expand=True,
-                    spacing=10,
-                    alignment=ft.MainAxisAlignment.START,
-                    vertical_alignment=ft.CrossAxisAlignment.START
-                )
-            ],
+    boton_imprimir = boton_accion("Imprimir", ft.Icons.PRINT, lambda e: imprimir_consultada())
+    boton_imprimir.visible = False
+
+    barra_acciones = ft.Row([
+        boton("Buscar", ft.Icons.MANAGE_SEARCH, "F3"),
+        boton("Cliente", ft.Icons.PERSON_SEARCH, "F1"),
+        boton("En espera", ft.Icons.PAUSE_CIRCLE, "F4"),
+        boton("Crear P/C", ft.Icons.PERSON_ADD, "F8"),
+        boton_accion("Consultar", ft.Icons.HISTORY, lambda e: navegar(1), "F6/F7"),
+        boton_imprimir,
+        boton("Borrar / Anular", ft.Icons.DELETE, "F5", "borrar"),
+    ], wrap=True, spacing=6)
+
+    panel_izquierdo = ft.Column([
+        ft.Row([encabezado, detalle_consulta], spacing=16),
+        barra_acciones,
+        pestanas,
+        ft.Container(
             expand=True,
-            spacing=0
-        )
+            content=ft.Column([ft.Row([tabla], scroll=ft.ScrollMode.AUTO)],
+                              expand=True, scroll=ft.ScrollMode.AUTO),
+        ),
+    ], expand=True, spacing=12)
+
+    panel_derecho = ft.Container(
+        width=280,
+        padding=16,
+        border=ft.Border.all(1, ft.Colors.BLACK_26),
+        border_radius=8,
+        content=ft.Column([
+            ft.Text("Cliente", size=13, color=ft.Colors.GREY),
+            nombre_cliente,
+            ft.Divider(),
+            texto_productos,
+            texto_cantidad,
+            ft.Text("Valor: No aplica", size=15),
+            ft.Divider(),
+            boton("Generar remisión", ft.Icons.LOCAL_SHIPPING, "F2", "cobrar"),
+        ], spacing=10),
     )
 
-    # Carga la primera remisión guardada la primera vez que se muestra (ya montada)
-    cargada = False
+    contenido = ft.Row([panel_izquierdo, panel_derecho], expand=True, spacing=12,
+                       vertical_alignment=ft.CrossAxisAlignment.START)
 
-    def al_mostrar():
-        nonlocal cargada
-        if not cargada:
-            cargada = True
-            cargar_lista_remisiones()
+    def puede_salir():
+        avisos = []
+        if espera.actual["productos"]:
+            avisos.append("Tienes una remisión sin generar.")
+        n = espera.cuantos_en_espera()
+        if n > 0:
+            avisos.append(f"Tienes {n} remisiones en espera.")
+        return " ".join(avisos) or None
 
-    # El reloj espera solo a que el texto esté en la página
-    pagina.run_task(actualizar_hora)
-
-    return Seccion(contenido=contenido, al_teclado=teclado, al_mostrar=al_mostrar)
+    return Seccion(contenido=contenido, al_teclado=teclado, puede_salir=puede_salir)

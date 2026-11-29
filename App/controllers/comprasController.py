@@ -264,23 +264,29 @@ def confirmar_compra(proveedor, productos, usuario):
     # GENERAR PDF
     # Se adapta la interfaz del PDF de ventas para compras:
     # el proveedor se pasa como si fuera un 'cliente' y el método de pago es "COMPRA"
-    ruta_pdf = generar_factura_pdf(
-        id_factura=id_compra,
-        cliente={
-            "nombre": proveedor.get("nombre", "Proveedor"),
-            "documento": proveedor.get("nit", "-")
-        },
+    try:
+        ruta_pdf = generar_factura_pdf(
+            id_factura=id_compra,
+            cliente={
+                "nombre": proveedor.get("nombre", "Proveedor"),
+                "documento": proveedor.get("nit", "-")
+            },
 
-        usuario=usuario,
-        productos=list(productos),
-        total=total_valor,
-        metodo_pago="COMPRA",
-        dinero_recibido=total_valor,
-        cambio=0,
-        abrir=True,
-        titulo_documento="FACTURA DE COMPRA",
-        prefijo_archivo="compra",
-    )
+            usuario=usuario,
+            productos=list(productos),
+            total=total_valor,
+            metodo_pago="COMPRA",
+            dinero_recibido=total_valor,
+            cambio=0,
+            abrir=True,
+            titulo_documento="FACTURA DE COMPRA",
+            prefijo_archivo="compra",
+        )
+
+    except Exception as err:
+        # Ya está guardada: un PDF que falla no debe tumbar el cierre de la compra
+        print(f"Error generando el PDF de la compra {id_compra}: {err}")
+        ruta_pdf = None
 
     return {
         "id_compra": id_compra,

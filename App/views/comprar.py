@@ -1,942 +1,427 @@
+"""
+Sección Compras: compras a proveedores (entrada de mercancía).
+
+- Se agregan productos con F3, el proveedor con F1; cantidad y descuento se
+  editan en la tabla y se aplican con Enter.
+- Compras en espera (F4): la compra actual se aparta en una pestaña y se
+  empieza otra; tocar la pestaña la retoma. Viven solo en memoria.
+- Consultar (F6/F7) muestra compras ya guardadas, solo lectura: se pueden
+  imprimir y (administrador) anular. F4 o la pestaña «Compra actual» vuelven.
+
+Atajos: F1 proveedor, F2 guardar compra, F3 buscar producto, F4 poner en espera,
+F5 borrar/anular, F6/F7 consultar, F8 crear producto/proveedor.
+"""
+
 import flet as ft
-from datetime import datetime
-import asyncio
-from utils.buscarProducto import buscar_producto_view
+
 from controllers import comprasController as compras_controller
-from utils.roles import es_facturador
-from utils.metodoPago import metodo_pago_view
-from utils.crearP_C import Crear
-from utils.confirmacion import confirmar_view
-from utils.buscarProveedor import buscar_proveedor_view
-from utils.abrirNuevaVentana import abrir_nueva_instancia
-from utils.notificaciones import mostrar_notificacion
+from controllers import ventasController as ventas_controller
+from controllers.esperaController import DocumentosEnEspera
+from ui.componentes import aviso, boton_accion, confirmar
 from ui.shell import Seccion, Contexto
+from utils.buscarProducto import buscar_producto_view
+from utils.buscarProveedor import buscar_proveedor_view
+from utils.crearP_C import Crear
+from utils.metodoPago import metodo_pago_view
+from utils.roles import es_facturador
 
 
-# =========================================================
-# VISTA PRINCIPAL PARA COMPRAS
-# =========================================================
-# Este módulo contiene la función `compras_view()` que construye la
-# interfaz gráfica completa del módulo de compras del sistema POS.
-#
-# FUNCIONALIDADES:
-#   - Agregar productos a la tabla de compra desde el buscador (F3)
-#   - Seleccionar proveedor para la compra (F1)
-#   - Editar cantidad y descuento de cada producto inline (click en celda)
-#   - Calcular subtotal, descuento y total en tiempo real
-#   - Confirmar la compra y generar el PDF de comprobante
-#   - Consultar compras guardadas y navegar entre ellas (F6/F7)
-#   - Anular compras existentes (solo admin/Aprendiz con permisos)
-#   - Imprimir una compra ya consultada
-#   - Crear nuevos productos o proveedores desde un diálogo (F8)
-#   - Alternar entre crear nueva compra en la misma ventana o en una nueva (F4)
-#
-# ATAJOS DE TECLADO:
-#   F1  → Buscar proveedor
-#   F2  → Confirmar compra
-#   F3  → Buscar producto
-#   F4  → Nueva compra (1ra vez: limpia, 2da vez: abre nueva ventana)
-#   F5  → Borrar/Anular compra
-#   F6  → Siguiente compra guardada
-#   F7  → Anterior compra guardada
-#   F8  → Crear producto o proveedor
-#
-# DIFERENCIAS CON LA VISTA DE VENTAS (vender.py):
-#   - Usa proveedor en lugar de cliente
-#   - No maneja campo de notas
-#   - El botón de confirmación se llama "compra" en vez de "Facturar"
-#   - El controlador es comprasController en vez de ventasController
-#
+def _compra_nueva() -> dict:
+    return {"productos": [], "proveedor": None}
+
+
+def _abrir_dialogo(pagina, dialogo):
+    pagina.overlay.append(dialogo)
+    dialogo.open = True
+    pagina.update()
+
+
 def compras_view(contexto: Contexto) -> Seccion:
     pagina = contexto.pagina
     usuario = contexto.usuario
-    # ------------------- DATOS -----------------
-    # Lista de productos agregados a la compra actual.
-    # Cada producto es un diccionario con: id, nombre, cantidad, unidad,
-    # precio, descuento, subtotal, lugar, etc.
-    productos = []
+    # Nunca guardar espera.actual en una variable: poner_en_espera/retomar lo cambian
+    espera = DocumentosEnEspera(_compra_nueva)
+    consulta = None  # compra ya guardada que se está viendo (solo lectura)
+    guardadas = []  # lista de compras para F6/F7
+    indice = -1
 
-    # Proveedor seleccionado actualmente para la compra.
-    # Se asigna cuando el usuario elige un proveedor desde el buscador (F1).
-    proveedor_actual = None
+    # ---------------- CONTROLES ----------------
+    encabezado = ft.Text("Compra nueva", size=18, weight=ft.FontWeight.BOLD)
+    nombre_proveedor = ft.Text("Sin proveedor", size=15, weight=ft.FontWeight.BOLD)
+    detalle_consulta = ft.Text("", size=13, visible=False)
+    texto_subtotal = ft.Text("Subtotal: $0.00", size=15)
+    texto_descuento = ft.Text("Descuento: $0.00", size=15)
+    texto_total = ft.Text("$0.00", size=34, weight=ft.FontWeight.BOLD)
+    pestanas = ft.Row(wrap=True, spacing=6, visible=False)
 
-    # Lista de compras cargadas desde la base de datos para navegación (F6/F7)
-    compras = []
-
-    # Índice actual dentro de la lista de compras (-1 = ninguna cargada)
-    index_compra = -1
-
-    # Bandera de modo consulta: True cuando se muestra una compra ya guardada.
-    # En modo consulta no se pueden agregar/modificar productos.
-    modo_consulta = False
-
-    # ID de la compra que se está consultando actualmente
-    id_compra_actual = None
-
-    # Control para alternar entre crear una nueva compra en la misma ventana o abrir otra ventana.
-    # Primera pulsación de F4 limpia la compra; segunda pulsación abre nueva ventana.
-    f4_siguiente_abrir_ventana = True
-
-    # ---------------- CAMPOS ----------------
-
-    # Logo del SENA
-    logo = ft.Image(src="Logo_sena.png", width=50, height=50)
-
-    # Título de la vista
-    titulo = ft.Text("Sistema POS - Compras", size=15, weight="bold")
-
-    # Textos del resumen de compra (panel derecho).
-    # Se actualizan dinámicamente cuando cambian los productos.
-    subtotal = ft.Text("Subtotal: $0", weight="bold")
-    descuento = ft.Text("Descuento: $0", weight="bold")
-    total = ft.Text("Total: $0", weight="bold")
-
-    # Reloj en tiempo real en la barra superior
-    fecha_hora = ft.Text("", size=15)
-
-    # Campo de solo lecturo que muestra el proveedor seleccionado
-    nombreProveedor = ft.TextField(label="Proveedor seleccionado", width=260, read_only=True)
-
-    # Información del usuario logueado
-    texto_usuario = ft.Text(f"Usuario: {usuario['usuario']}", size=15, weight="bold")
-    texto_nombre = ft.Text(f"Nombre: {usuario['nombre']}", size=15, weight="bold")
-
-    # Número de compra actual (se actualiza al cargar o crear compras)
-    numeroCompra = ft.Text("Número de compra: Nueva", size=17, weight="bold")
-
-    # Campos de información de la compra consultada (ocultos por defecto,
-    # se muestran solo cuando se carga una compra existente)
-    fechaCompra = ft.Text("", size=13, weight="bold", visible=False)
-
-    usuarioCompra = ft.Text(
-        "",
-        size=13,
-        weight="bold",
-        visible=False
+    tabla = ft.DataTable(
+        columns=[ft.DataColumn(ft.Text(t)) for t in (
+            "Código", "Producto", "Cantidad", "Unidad", "Precio unitario",
+            "Descuento %", "Subtotal", "Empresa", "")],
+        rows=[],
+        border=ft.Border.all(1, ft.Colors.BLACK_26),
+        border_radius=8,
+        vertical_lines=ft.BorderSide(1, ft.Colors.BLACK_12),
+        horizontal_lines=ft.BorderSide(1, ft.Colors.BLACK_26),
     )
 
-    # ---------------- FUNCIONES ----------------
-
-    # Recalcula subtotal, descuento y total de la compra
-    # usando el controlador con la lista actual de productos.
-    def actualizar_totales():
-        resumen = compras_controller.calcular_resumen_compra(productos)
-        subtotal.value = f"Subtotal: ${resumen['subtotal']:,.2f}"
-        descuento.value = f"Descuento: ${resumen['descuento']:,.2f}"
-        total.value = f"Total: ${resumen['total']:,.2f}"
-        pagina.update()
-
-    # Permite editar la cantidad de un producto haciendo clic en la celda.
-    # Reemplaza el texto por un TextField editable. Al presionar Enter
-    # se guarda el nuevo valor, se actualiza la fila y los totales.
-    # Los Aprendices no pueden editar en modo consulta.
-    def editar_cantidad(index):
-
-        # Bloquear si es Aprendiz en modo consulta
-        if modo_consulta and es_facturador(usuario.get("rol")):
-            return
-
-        producto = productos[index]
-        # Campo temporal con la cantidad actual
-        campo = ft.TextField(
-            value=str(producto["cantidad"]),
-            autofocus=True,
-            width=120
-        )
-        def guardar(e):
-            try:
-                nueva_cantidad = float(campo.value)
-                # Actualizar en el controlador (recalcula subtotal del producto)
-                compras_controller.actualizar_cantidad_producto_compra(producto, nueva_cantidad)
-                # Restaurar celda de cantidad con valor formateado
-                tabla_productos.rows[index].cells[2] = ft.DataCell(
-                    ft.TextButton(
-                        content=ft.Text(
-                            compras_controller.formatear_cantidad(
-                                nueva_cantidad
-                            )
-                        ),
-                        on_click=lambda e: editar_cantidad(index)
-                    )
-                )
-                # Actualizar celda de subtotal
-                tabla_productos.rows[index].cells[6] = ft.DataCell(
-                    ft.Text(
-                        f"${producto['subtotal']:,.2f}"
-                    )
-                )
-                actualizar_totales()
+    # ---------------- PINTAR ----------------
+    def celda_editable(producto, valor, aplicar, minimo_exclusivo):
+        """Campo numérico de la fila; se aplica solo con Enter."""
+        def fijar():
+            if campo.data:  # ya aplicado; la fila se redibujó
+                return
+            numero = ventas_controller.numero_valido(campo.value, minimo_exclusivo)
+            if numero is None:
+                aviso(pagina, f"Valor no válido para {producto.get('nombre', 'el producto')}.", "error")
+                campo.value = str(valor)
                 pagina.update()
+                return
+            campo.data = True
+            aplicar(producto, numero)
+            pintar()
 
-            except:
-                pass
-        # Reemplazar celda con campo editable
-        tabla_productos.rows[index].cells[2] = ft.DataCell(campo)
-        campo.on_submit = guardar
-        pagina.update()
-
-    # Permite editar el descuento de un producto haciendo clic en la celda.
-    # Funciona igual que editar_cantidad pero para el campo de descuento.
-    def editar_descuento(index):
-
-        # Bloquear si es Aprendiz en modo consulta
-        if modo_consulta and es_facturador(usuario.get("rol")):
-            return
-
-        producto = productos[index]
-        # Campo temporal con el descuento actual
-        campo = ft.TextField(
-            value=str(producto.get("descuento", 0)),
-            autofocus=True,
-            width=120
-        )
-        def guardar(e):
-            try:
-                nuevo_descuento = float(campo.value)
-                # Actualizar descuento en el controlador
-                compras_controller.actualizar_descuento_producto_compra(producto, nuevo_descuento)
-                # Restaurar celda de descuento como botón clickeable
-                tabla_productos.rows[index].cells[5] = ft.DataCell(
-                    ft.TextButton(
-                        content=ft.Text(
-                            f"{producto['descuento']:,.2f}%"
-                        ),
-                        on_click=lambda e: editar_descuento(index)
-                    )
-                )
-                # Actualizar celda de subtotal
-                tabla_productos.rows[index].cells[6] = ft.DataCell(
-                    ft.Text(
-                        f"${producto['subtotal']:,.2f}"
-                    )
-                )
-                actualizar_totales()
-                pagina.update()
-            except:
-                pass
-        # Reemplazar celda de descuento con campo editable
-        tabla_productos.rows[index].cells[5] = ft.DataCell(campo)
-        campo.on_submit = guardar
-        pagina.update()
-
-    # Quita un producto individual de la compra actual y actualiza la tabla y los totales.
-    def eliminar_producto(index):
-        if modo_consulta:
-            return
-
-        productos.pop(index)
-        refrescar_tabla()
-        actualizar_totales()
-
-    # Reconstruye todas las filas de la tabla de productos desde la lista.
-    # Se usa después de agregar productos o para refrescar la vista completa.
-    def refrescar_tabla():
-        
-        tabla_productos.rows.clear()
-        for i, p in enumerate(productos):
-            cantidad_texto = compras_controller.formatear_cantidad(p["cantidad"])
-            tabla_productos.rows.append(
-                ft.DataRow(
-                    cells=[
-                        # Codigo del producto
-                        ft.DataCell(ft.Text(str(p.get('id', '-')))),
-                        # Nombre del producto
-                        ft.DataCell(ft.Text(p.get('nombre', 'Sin nombre'))),
-                        # Cantidad (editable al hacer clic)
-                        ft.DataCell(
-                            ft.TextButton(
-                                content=ft.Text(cantidad_texto),
-                                on_click=lambda e, idx=i: editar_cantidad(idx)
-                            )
-                        ),
-                        # Unidad de medida
-                        ft.DataCell(ft.Text(str(p.get('unidad', 'UND')))),
-                        # Precio unitario
-                        ft.DataCell(ft.Text(f"${p.get('precio', 0):,.2f}")),
-                        # Descuento (editable al hacer clic)
-                        ft.DataCell(
-                            ft.TextButton(
-                                content=ft.Text(f"${p.get('descuento', 0):,.2f}"),
-                                on_click=lambda e, idx=i: editar_descuento(idx)
-                            )
-                        ),
-                        # Subtotal del producto
-                        ft.DataCell(ft.Text(f"${p.get('subtotal', 0):,.2f}")),
-                        # Empresa/lugar del producto
-                        ft.DataCell(ft.Text(str(p.get('lugar', '-')))),
-                        ft.DataCell(
-                            ft.IconButton(
-                                icon=ft.Icons.CLOSE,
-                                icon_color=ft.Colors.RED,
-                                on_click=lambda e, idx=i: eliminar_producto(idx)
-                            )
-                        )
-                    ]
-                )
-            )
-        tabla_productos.update()
-
-    # Agrega un producto seleccionado desde el buscador a la tabla de compra.
-    # Delega al controlador la lógica de agregar/duplicar y luego refresca la tabla.
-    def agregar_producto_a_tabla(producto):
-        if modo_consulta:
-            return
-
-        # Agregar el producto a la lista (el controlador maneja duplicados)
-        producto = compras_controller.agregar_producto_a_compra(productos, producto)
-        # Reconstruir toda la tabla
-        refrescar_tabla()
-        # Recalcular totales
-        actualizar_totales()
-
-    # Tarea asíncrona que actualiza el reloj cada segundo.
-    # Se detiene automáticamente cuando la vista ya no existe.
-    async def actualizar_hora():
-        while True:
-            try:
-                if fecha_hora.page is None:
-                    await asyncio.sleep(0.1)
-                    continue
-            except RuntimeError:
-                await asyncio.sleep(0.1)
-                continue
-            try:
-                # Actualizar con formato 12 horas (AM/PM)
-                fecha_hora.value = datetime.now().strftime("%d/%m/%Y %I:%M:%S %p")
-                fecha_hora.update()
-            except RuntimeError:
-                # La vista fue destruida, salir del ciclo
-                break
-            await asyncio.sleep(1)
-
-    # Callback que se ejecuta después de confirmar el método de pago.
-    # Guarda la compra en la base de datos y genera el PDF de comprobante.
-    def confirmar_compra(pago):
-
-        resultado = compras_controller.confirmar_compra(
-
-            proveedor=proveedor_actual,
-            productos=productos,
-            usuario=usuario
-        )
-
-        if not resultado:
-            print("Error al guardar la compra")
-            mostrar_notificacion(pagina, "No fue posible guardar la compra.", error=True)
-            return
-
-        print(f"Compra {resultado['id_compra']} guardada")
-        print(f"PDF: {resultado['ruta_pdf']}")
-
-        # Limpiar la vista para una nueva compra
-        limpiar_compra()
-        mostrar_notificacion(
-            pagina, f"Compra #{resultado['id_compra']} guardada correctamente."
-        )
-
-    # Abre el diálogo de método de pago para confirmar la compra.
-    # Valida que haya productos y que no estemos en modo consulta.
-    def facturar():
-        if modo_consulta:
-            return
-        # No permitir confirmar sin productos
-        if not productos:
-            snack = ft.SnackBar(
-                content=ft.Text("Agrega productos antes de confirmar la compra."),
-                bgcolor=ft.Colors.RED
-            )
-            pagina.overlay.append(snack)
-            snack.open = True
+        def soltar():
+            # Sin Enter no se aplica: el campo vuelve a mostrar lo que se guarda
+            if campo.data or (campo.value or "").strip() == str(valor):
+                return
+            campo.value = str(valor)
             pagina.update()
-            return
+            aviso(pagina, "Presiona Enter para aplicar el cambio.", "info")
 
-        # Calcular el total para mostrarlo en el diálogo de pago
-        total_valor = compras_controller.calcular_total(productos)
-        # Abrir diálogo de método de pago con callback de confirmación
-        dialog = metodo_pago_view(
-            pagina,
-            total_valor,
-            confirmar_compra
-        )
-        pagina.overlay.append(dialog)
-        dialog.open = True
-        pagina.update()
+        campo = ft.TextField(value=str(valor), width=90, dense=True,
+                             on_submit=lambda e: fijar(), on_blur=lambda e: soltar())
+        return ft.DataCell(campo)
 
-    # Resetea toda la vista a su estado inicial para comenzar una nueva compra.
-    # Limpia productos, proveedor, tabla, campos de texto y totales.
-    def limpiar_compra():
-        nonlocal productos, proveedor_actual, modo_consulta
-        # Vaciar lista de productos y proveedor
-        productos = []
-        proveedor_actual = None
-        modo_consulta = False
-
-        # Limpiar filas de la tabla
-        tabla_productos.rows.clear()
-
-        # Vaciar campo de proveedor
-        nombreProveedor.value = ""
-
-        # Resetear número de compra
-        numeroCompra.value = "Número de compra: Nueva"
-        numeroCompra.color = ft.Colors.BLACK
-
-        # Ocultar botón de imprimir (solo visible en modo consulta)
-        btn_imprimir_consulta.visible = False
-
-        # Ocultar campos de información de compra consultada
-        usuarioCompra.value = ""
-        usuarioCompra.visible = False
-        fechaCompra.value = ""
-        fechaCompra.visible = False
-
-        # Recalcular totales (quedará en $0)
-        actualizar_totales()
-        pagina.update()
-
-    # Callback que se ejecuta cuando el usuario selecciona un proveedor
-    # desde el diálogo de búsqueda. Actualiza el campo en pantalla.
-    def seleccionar_proveedor(proveedor):
-        nonlocal proveedor_actual
-        proveedor_actual = proveedor
-        nombre = proveedor.get("nombre", "Sin nombre")
-        nombreProveedor.value = nombre
-        pagina.update()
-
-    # Carga una compra existente desde la base de datos por su ID.
-    # Reconstruye la tabla de productos, muestra datos del proveedor,
-    # usuario que compró, fecha y el estado (anulada o activa).
-    # Retorna True si se cargó correctamente, False si hubo error.
-    def cargar_compra(id_compra):
-        nonlocal productos, modo_consulta, id_compra_actual, proveedor_actual
-
-        # Solicitar datos al controlador
-        datos = compras_controller.cargar_compra(id_compra)
-        if not datos:
-            return False
-
-        compra = datos["compra"]
-        productos = datos["productos"]
-
-        # Mostrar fecha de la compra
-        fechaCompra.value = (
-            f"Fecha: {compra['fecha'].strftime('%d/%m/%Y %H:%M:%S')}"
-        )
-        fechaCompra.visible = True
-
-        # Guardar referencia del proveedor
-        proveedor_actual = datos.get("proveedor")
-
-        # Limpiar y reconstruir la tabla
-        tabla_productos.rows.clear()
-        for i, producto in enumerate(productos):
-            cantidad_texto = compras_controller.formatear_cantidad(producto["cantidad"])
-            tabla_productos.rows.append(
-                ft.DataRow(cells=[
-                    ft.DataCell(ft.Text(str(producto["id"]))),
-                    ft.DataCell(ft.Text(producto["nombre"])),
-                ft.DataCell(
-                    ft.TextButton(
-                        content=ft.Text(cantidad_texto),
-                        on_click=lambda e, idx=i: editar_cantidad(idx)
-                    )
-                ),
-                    ft.DataCell(ft.Text(producto["unidad"])),
-                    ft.DataCell(ft.Text(f"${producto['precio']:,.2f}")),
-                    ft.DataCell(
-                        ft.TextButton(
-                            content=ft.Text(f"{producto.get('descuento', 0):,.2f}%"),
-                            on_click=lambda e, idx=i: editar_descuento(idx)
-                        )
-                    ),
-                    ft.DataCell(ft.Text(f"${producto['subtotal']:,.2f}")),
-                    ft.DataCell(ft.Text(producto["lugar"])),
-                    ft.DataCell(
-                        ft.IconButton(
-                            icon=ft.Icons.CLOSE,
-                            icon_color=ft.Colors.RED,
-                            on_click=lambda e, idx=i: eliminar_producto(idx)
-                        )
-                    )
-                ])
-            )
-
-            # Mostrar nombre del proveedor seleccionado
-            nombreProveedor.value = (
-                proveedor_actual.get("nombre", "")
-                if proveedor_actual else ""
-            )
-
-            # Mostrar quién realizó la compra
-            usuarioCompra.value = (
-                f"Comprado por: {compra.get('nombre_usuario', 'Sin usuario')}"
-            )
-            usuarioCompra.visible = True
-
-        # Mostrar número de compra con color según estado
-        if compra["estado"] == "ANULADA":
-            numeroCompra.value = f"COMPRA ANULADA #{id_compra:04d}"
-            numeroCompra.color = ft.Colors.RED
+    def fila(p, i, editable):
+        cantidad = compras_controller.formatear_cantidad(p["cantidad"])
+        descuento = float(p.get("descuento", 0))
+        if editable:
+            c_cantidad = celda_editable(p, cantidad, compras_controller.actualizar_cantidad_producto_compra, 0)
+            c_descuento = celda_editable(p, f"{descuento:g}", compras_controller.actualizar_descuento_producto_compra, None)
+            c_quitar = ft.DataCell(ft.IconButton(icon=ft.Icons.CLOSE, icon_color=ft.Colors.RED,
+                                                 tooltip="Quitar línea", on_click=lambda e, i=i: quitar_linea(i)))
         else:
-            numeroCompra.value = f"Número de compra: {id_compra:04d}"
-            numeroCompra.color = ft.Colors.BLACK
+            c_cantidad = ft.DataCell(ft.Text(cantidad))
+            c_descuento = ft.DataCell(ft.Text(f"{descuento:g}"))
+            c_quitar = ft.DataCell(ft.Text(""))
+        return ft.DataRow(cells=[
+            ft.DataCell(ft.Text(str(p.get("id", "-")))),
+            ft.DataCell(ft.Text(p.get("nombre", "Sin nombre"))),
+            c_cantidad,
+            ft.DataCell(ft.Text(str(p.get("unidad", "UND")))),
+            ft.DataCell(ft.Text(f"${float(p.get('precio', 0)):,.2f}")),
+            c_descuento,
+            ft.DataCell(ft.Text(f"${float(p.get('subtotal', 0)):,.2f}")),
+            ft.DataCell(ft.Text(str(p.get("lugar", "-")))),
+            c_quitar,
+        ])
 
-        actualizar_totales()
+    def total_de(doc):
+        return compras_controller.calcular_total(doc["productos"])
 
-        # Activar modo consulta: bloquea edición
-        modo_consulta = True
-        id_compra_actual = id_compra
-
-        # Mostrar botón de imprimir
-        btn_imprimir_consulta.visible = True
-        pagina.update()
-        return True
-
-    # Genera el PDF de la compra consultada y lo envía a imprimir.
-    # Solo funciona si hay una compra cargada en modo consulta.
-    def imprimir_compra_consultada():
-        if not modo_consulta or id_compra_actual is None:
-            print("Primero consulta una compra para imprimirla")
-            return
-
-        # Delegar al controlador la generación del PDF
-        resultado = compras_controller.imprimir_compra_consultada(
-            id_compra_actual,
-            usuario
-        )
-
-        if not resultado:
-            print("No se pudo imprimir la compra consultada")
-            return
-
-        print(f"Compra {id_compra_actual} enviada a imprimir")
-
-    # Maneja la pulsación de F4 para nueva compra.
-    # Primera vez: limpia la compra actual en la misma ventana.
-    # Segunda vez: abre una nueva ventana con la vista de compras.
-    def nueva_compra():
-        nonlocal compras, index_compra, modo_consulta, f4_siguiente_abrir_ventana
-
-        # Si ya se usó el cambio anterior, abro una segunda ventana
-        if not f4_siguiente_abrir_ventana:
-            abrir_nueva_instancia("compra", usuario)
-            f4_siguiente_abrir_ventana = True
-            return
-
-        # Si es la primera vez, limpio la compra actual y preparo una nueva en la misma ventana
-        compras.clear()
-        index_compra = -1
-        modo_consulta = False
-        limpiar_compra()
-        # Marcar que la próxima pulsación abrirá ventana nueva
-        f4_siguiente_abrir_ventana = False
-
-    # Navega a la siguiente compra guardada (F6).
-    # Usa navegación circular: al llegar al final vuelve al principio.
-    def siguiente_compra():
-        nonlocal index_compra
-        if not compras:
-            cargar_lista_compras()
-            return
-        index_compra = (index_compra + 1) % len(compras)
-        cargar_compra(compras[index_compra]["id_compra"])
-
-    # Navega a la compra anterior guardada (F7).
-    # Usa navegación circular: al llegar al inicio va al final.
-    def anterior_compra():
-        nonlocal index_compra
-        if not compras:
-            cargar_lista_compras()
-            return
-        index_compra = (index_compra - 1) % len(compras)
-        cargar_compra(compras[index_compra]["id_compra"])
-
-    # Carga la lista completa de compras desde la base de datos
-    # y muestra la primera de la lista.
-    def cargar_lista_compras():
-        nonlocal compras, index_compra
-        compras = compras_controller.listar_compras()
-        if compras:
-            index_compra = 0
-            cargar_compra(compras[0]["id_compra"])
+    def pintar():
+        """Redibuja tabla, pestañas y resumen: la compra consultada o espera.actual."""
+        if consulta:
+            productos, proveedor = consulta["productos"], consulta["proveedor"]
+            estado = consulta["estado"]
+            encabezado.value = f"Compra #{consulta['id']:04d}" + (" - ANULADA" if estado == "ANULADA" else "")
+            encabezado.color = ft.Colors.RED if estado == "ANULADA" else None
+            detalle_consulta.value = consulta["detalle"]
         else:
-            limpiar_compra()
+            productos, proveedor = espera.actual["productos"], espera.actual["proveedor"]
+            encabezado.value, encabezado.color = "Compra nueva", None
+        detalle_consulta.visible = bool(consulta)
+        tabla.rows = [fila(p, i, not consulta) for i, p in enumerate(productos)]
+        nombre_proveedor.value = proveedor.get("nombre", "Sin nombre") if proveedor else "Sin proveedor"
 
-    # Borra o anula la compra actual según el modo:
-    # - Modo nueva compra: simplemente limpia la tabla
-    # - Modo consulta: anula la compra (requiere permisos)
-    # Muestra un diálogo de confirmación antes de ejecutar la acción.
-    def borrar_compra_actual():
-        nonlocal index_compra
-        # -----------------------------
-        # MODO NUEVA COMPRA
-        # -----------------------------
-        if not modo_consulta:
-            mensaje = "¿Deseas limpiar la compra actual?"
-        # -----------------------------
-        # MODO CONSULTA - ANULAR COMPRA
-        # -----------------------------
-        else:
-            # Los Aprendices no tienen permisos para anular
-            if es_facturador(usuario.get("rol")):
-                snack = ft.SnackBar(
-                    content=ft.Text(
-                        "No tienes permisos para anular compras"
-                    ),
-                    bgcolor=ft.Colors.RED
-                )
-                pagina.overlay.append(snack)
-                snack.open = True
-                pagina.update()
-                return
+        resumen = compras_controller.calcular_resumen_compra(productos)
+        texto_subtotal.value = f"Subtotal: ${resumen['subtotal']:,.2f}"
+        texto_descuento.value = f"Descuento: ${resumen['descuento']:,.2f}"
+        texto_total.value = f"${resumen['total']:,.2f}"
 
-            mensaje = f"¿Deseas anular la compra #{id_compra_actual:04d}?"
-        # -----------------------------
-        # CONFIRMACIÓN GENERAL
-        # -----------------------------
-        def on_confirmar(confirmado):
-            if not confirmado:
-                return
-            # LIMPIAR - modo nueva compra
-            if not modo_consulta:
-                limpiar_compra()
-                snack = ft.SnackBar(
-                    content=ft.Text("Compra limpiada"),
-                    bgcolor=ft.Colors.BLUE
-                )
-                pagina.overlay.append(snack)
-                snack.open = True
-                pagina.update()
-                return
-            
-            # ANULAR - modo consulta
-            if id_compra_actual is None:
-                return
-            
-            if compras_controller.anular_compra(id_compra_actual):
-                snack = ft.SnackBar(
-                    content=ft.Text("Compra anulada"),
-                    bgcolor=ft.Colors.RED
-                )
-
-                pagina.overlay.append(snack)
-                snack.open = True
-                # Recargar lista después de anular
-                compras.clear()
-                index_compra = -1
-                cargar_lista_compras()
-
-        # Mostrar diálogo de confirmación
-        dialog = confirmar_view(
-            pagina,
-            mensaje,
-            on_confirmar
-        )
-        pagina.overlay.append(dialog)
-        dialog.open = True
+        pestanas.controls = [ft.FilledButton("Compra actual", icon=ft.Icons.SHOPPING_CART,
+                                             on_click=lambda e: salir_consulta())] + [
+            ft.OutlinedButton(f"En espera {i + 1} · ${total_de(doc):,.0f}", icon=ft.Icons.PAUSE,
+                              on_click=lambda e, i=i: retomar(i))
+            for i, doc in enumerate(espera.en_espera)
+        ]
+        pestanas.visible = espera.cuantos_en_espera() > 0 or bool(consulta)
+        boton_imprimir.visible = bool(consulta)
         pagina.update()
 
-    # Abre el diálogo de búsqueda de proveedores (F1).
-    # Se pasa `seleccionar_proveedor` como callback para que al
-    # elegir un proveedor se muestre en la interfaz.
-    def buscar_proveedor():
-        dialog = buscar_proveedor_view(
-            pagina,
-            seleccionar_proveedor
-        )
-        pagina.overlay.append(dialog)
-        dialog.open = True
-        pagina.update()
+    # ---------------- LÍNEAS ----------------
+    def agregar_producto(producto):
+        compras_controller.agregar_producto_a_compra(espera.actual["productos"], producto)
+        pintar()
 
-    # Abre el diálogo de búsqueda de productos (F3).
-    # Se pasa `agregar_producto_a_tabla` como callback.
+    def quitar_linea(i):
+        compras_controller.quitar_producto_de_compra(espera.actual["productos"], i)
+        pintar()
+
     def buscar_producto():
-        dialog = buscar_producto_view(pagina, agregar_producto_a_tabla)
-        pagina.overlay.append(dialog)
-        dialog.open = True
-        pagina.update()
+        if consulta:
+            return aviso(pagina, "Estás consultando una compra: vuelve a la compra actual (F4).", "info")
+        _abrir_dialogo(pagina, buscar_producto_view(pagina, agregar_producto))
 
-    # Abre el diálogo de creación rápida de productos o proveedores (F8).
-    # Si se crea un proveedor, automáticamente lo selecciona para la compra.
-    def crearP_C():
-        def callback_creacion(datos):
-            # Si se creó un proveedor, seleccionarlo automáticamente
-            if datos.get("id_proveedor"):
+    def seleccionar_proveedor(proveedor):
+        espera.actual["proveedor"] = proveedor
+        pintar()
+
+    def buscar_proveedor():
+        if consulta:
+            return aviso(pagina, "Estás consultando una compra: vuelve a la compra actual (F4).", "info")
+        _abrir_dialogo(pagina, buscar_proveedor_view(pagina, seleccionar_proveedor))
+
+    def crear_producto_o_proveedor():
+        def creado(datos):
+            if datos.get("id_proveedor") and not consulta:
                 seleccionar_proveedor(datos)
+        _abrir_dialogo(pagina, Crear(pagina, creado, tipo_tercero="proveedor"))
 
-        dialog = Crear(pagina, callback_creacion, tipo_tercero="proveedor")
-        pagina.overlay.append(dialog)
-        dialog.open = True
-        pagina.update()
+    # ---------------- COMPRAS EN ESPERA ----------------
+    def salir_consulta():
+        nonlocal consulta
+        if consulta:
+            consulta = None
+            pintar()
+
+    def poner_en_espera():
+        if consulta:
+            salir_consulta()
+            return
+        if not espera.actual["productos"]:
+            aviso(pagina, "La compra está vacía: no hay nada que poner en espera.", "info")
+            return
+        espera.poner_en_espera()
+        pintar()
+        aviso(pagina, f"Compra en espera. Tienes {espera.cuantos_en_espera()} en espera.", "info")
+
+    def retomar(i):
+        nonlocal consulta
+        consulta = None
+        espera.retomar(i)
+        pintar()
+
+    def borrar_o_anular():
+        if consulta:
+            if es_facturador(usuario.get("rol")):
+                aviso(pagina, "No tienes permisos para anular compras.", "error")
+                return
+            id_compra = consulta["id"]
+
+            def anular(si):
+                nonlocal consulta
+                if not si:
+                    return
+                try:
+                    ok = compras_controller.anular_compra(id_compra)
+                except Exception as err:
+                    print(f"Error anulando la compra: {err}")
+                    ok = False
+                if not ok:
+                    aviso(pagina, "No fue posible anular la compra.", "error")
+                    return
+                aviso(pagina, f"Compra #{id_compra:04d} anulada.", "info")
+                guardadas.clear()
+                consulta = None
+                pintar()
+
+            confirmar(pagina, f"¿Deseas anular la compra #{id_compra:04d}?", anular)
+            return
+        if not espera.actual["productos"] and not espera.actual["proveedor"]:
+            return
+
+        def respuesta(si):
+            if si:
+                espera.terminar_actual()
+                pintar()
+                aviso(pagina, "Compra borrada.", "info")
+
+        confirmar(pagina, "¿Deseas borrar la compra actual?", respuesta)
+
+    # ---------------- CONSULTAR ----------------
+    def mostrar_guardada(id_compra):
+        nonlocal consulta
+        try:
+            datos = compras_controller.cargar_compra(id_compra)
+        except Exception as err:
+            print(f"Error cargando la compra: {err}")
+            datos = None
+        if not datos:
+            aviso(pagina, "No se pudo cargar la compra.", "error")
+            return
+        compra = datos["compra"]
+        fecha = compra.get("fecha")
+        detalle = (f"Fecha: {fecha.strftime('%d/%m/%Y %H:%M:%S')}\n" if fecha else "") + \
+                  f"Comprado por: {compra.get('nombre_usuario', 'Sin usuario')}"
+        consulta = {"id": id_compra, "productos": datos["productos"], "proveedor": datos.get("proveedor"),
+                    "estado": compra.get("estado"), "detalle": detalle}
+        pintar()
+
+    def navegar(paso):
+        nonlocal indice
+        if not guardadas:
+            try:
+                guardadas.extend(compras_controller.listar_compras())
+            except Exception as err:
+                print(f"Error listando compras: {err}")
+                aviso(pagina, "No se pudieron consultar las compras.", "error")
+                return
+            if not guardadas:
+                aviso(pagina, "Todavía no hay compras guardadas.", "info")
+                return
+            indice = 0 if paso >= 0 else len(guardadas) - 1
+        else:
+            indice = (indice + paso) % len(guardadas)
+        mostrar_guardada(guardadas[indice]["id_compra"])
+
+    def imprimir_consultada():
+        if not consulta:
+            return
+        try:
+            ok = compras_controller.imprimir_compra_consultada(consulta["id"], usuario)
+        except Exception as err:
+            print(f"Error imprimiendo la compra: {err}")
+            ok = False
+        aviso(pagina, f"Compra #{consulta['id']:04d} enviada a imprimir." if ok
+              else "No se pudo imprimir la compra.", "info" if ok else "error")
+
+    # ---------------- GUARDAR ----------------
+    def esta_abierta(doc):
+        return espera.actual is doc or any(d is doc for d in espera.en_espera)
+
+    def cerrar_compra(doc):
+        """Saca de la pantalla (o de la espera) la compra que se acaba de guardar."""
+        if espera.actual is doc:
+            espera.terminar_actual()
+        else:
+            espera.quitar(doc)
+
+    def guardar_compra(doc):
+        # El diálogo de pago puede llamar dos veces: una compra ya cerrada o en curso no se guarda otra vez
+        if doc.get("guardando") or not esta_abierta(doc):
+            return
+        doc["guardando"] = True
+        try:
+            resultado = compras_controller.confirmar_compra(
+                proveedor=doc["proveedor"], productos=doc["productos"], usuario=usuario)
+        except Exception as err:
+            print(f"Error al guardar la compra: {err}")
+            doc["guardando"] = False
+            aviso(pagina, "No fue posible guardar la compra (¿base de datos sin conexión?). "
+                          "La compra sigue abierta.", "error")
+            return
+        if not resultado:
+            doc["guardando"] = False
+            aviso(pagina, "No fue posible guardar la compra. La compra sigue abierta.", "error")
+            return
+        cerrar_compra(doc)
+        guardadas.clear()  # la lista de F6/F7 ya quedó vieja
+        pintar()
+        numero = resultado["id_compra"]
+        if resultado.get("ruta_pdf"):
+            aviso(pagina, f"Compra #{numero} guardada.", "exito")
+        else:
+            aviso(pagina, f"Compra #{numero} guardada, pero no se pudo generar el PDF.", "info")
+
+    dialogo_pago = None
+
+    def guardar():
+        nonlocal dialogo_pago
+        if consulta:
+            aviso(pagina, "Estás consultando una compra: vuelve a la compra actual (F4).", "info")
+            return
+        doc = espera.actual  # la compra que se guarda, aunque luego cambie la pantalla
+        if not doc["productos"]:
+            aviso(pagina, "Agrega productos antes de guardar la compra.", "info")
+            return
+        if not doc["proveedor"]:
+            aviso(pagina, "Selecciona un proveedor (F1) antes de guardar la compra.", "info")
+            return
+        if dialogo_pago is not None and dialogo_pago.open:  # F2 o clic repetido
+            return
+        pintar()  # lo visible es lo que se guarda
+        dialogo_pago = metodo_pago_view(pagina, total_de(doc), lambda pago: guardar_compra(doc))
+        _abrir_dialogo(pagina, dialogo_pago)
 
     # ---------------- TECLADO ----------------
+    acciones = {
+        "F1": buscar_proveedor,
+        "F2": guardar,
+        "F3": buscar_producto,
+        "F4": poner_en_espera,
+        "F5": borrar_o_anular,
+        "F6": lambda: navegar(1),
+        "F7": lambda: navegar(-1),
+        "F8": crear_producto_o_proveedor,
+    }
 
-    # Handler principal de atajos de teclado para la vista de compras.
     def teclado(e: ft.KeyboardEvent) -> bool:
-        # F2 → Confirmar compra
-        if e.key == "F2":
-            facturar()
-        # F3 → Abrir búsqueda de productos
-        elif e.key == "F3":
-            buscar_producto()
-        # F1 → Abrir búsqueda de proveedores
-        elif e.key == "F1":
-            buscar_proveedor()
-        # F4 → Nueva compra
-        elif e.key == "F4":
-            nueva_compra()
-        # F5 → Borrar/Anular compra
-        elif e.key == "F5":
-            borrar_compra_actual()
-        # F6 → Siguiente compra guardada
-        elif e.key == "F6":
-            siguiente_compra()
-        # F7 → Anterior compra guardada
-        elif e.key == "F7":
-            anterior_compra()
-        # F8 → Crear producto o proveedor
-        elif e.key == "F8":
-            crearP_C()
-        else:
+        accion = acciones.get(e.key)
+        # Alt+F4, Ctrl+F5... no son atajos de Compras
+        modificador = any(getattr(e, m, False) for m in ("ctrl", "alt", "shift", "meta"))
+        if not accion or modificador:
             return False
+        accion()
         return True
 
-    # ---------------- BOTONES ----------------
-
-    # Botón para volver a Vender
-    Volver_menu = ft.Button("Volver a Vender", on_click=lambda _: contexto.ir_a("vender"))
-
-    # Botón para abrir búsqueda de productos (atajo: F3)
-    btn_buscar_producto = ft.Button(
-        "Buscar producto [F3]",
-        on_click=lambda _: buscar_producto(),
-        width=203,
-        height=40,
-        style=ft.ButtonStyle(
-            shape=ft.RoundedRectangleBorder(radius=10),
-            text_style=ft.TextStyle(size=15, weight="bold")
-        )
-    )
-    
-    # Botón para confirmar la compra (atajo: F2).
-    # Color verde para indicar acción de confirmación.
-    btn_confirmar = ft.Button(
-        "compra [F2]",
-        on_click=lambda _: facturar(),
-        bgcolor=ft.Colors.GREEN,
-        color=ft.Colors.WHITE,
-        width=200,
-        height=40,
-        style=ft.ButtonStyle(
-            shape=ft.RoundedRectangleBorder(radius=10),
-            text_style=ft.TextStyle(size=15, weight="bold")
-        )
-    )
-    
-    # Botón para abrir búsqueda de proveedores (atajo: F1)
-    btn_buscar_proveedor = ft.Button(
-        "Buscar proveedor [F1]",
-        on_click=lambda _: buscar_proveedor(),
-        width=230,
-        height=40,
-        style=ft.ButtonStyle(
-            shape=ft.RoundedRectangleBorder(radius=10),
-            text_style=ft.TextStyle(size=15, weight="bold")
-        )
-    )
-    
-    # Botón para crear producto o proveedor (atajo: F8)
-    btn_crear_pc = ft.Button(
-        "Crear P/Prov [F8]",
-        on_click=lambda _: crearP_C(),
-        width=190,
-        height=40,
-        style=ft.ButtonStyle(
-            shape=ft.RoundedRectangleBorder(radius=10),
-            text_style=ft.TextStyle(size=15, weight="bold")
-        )
-    )
-    
-    # Botón para nueva compra (atajo: F4).
-    # Primera pulsación: limpia. Segunda: abre nueva ventana.
-    btn_nueva_compra = ft.Button(
-        "Nueva compra [F4]",
-        on_click=lambda _: nueva_compra(),
-        width=190,
-        height=40,
-        style=ft.ButtonStyle(
-            shape=ft.RoundedRectangleBorder(radius=10),
-            text_style=ft.TextStyle(size=15, weight="bold")
-        )
-    )
-
-    # Botón para cargar y consultar compras guardadas (atajos: F6/F7)
-    btn_consultar = ft.Button(
-        "Consultar [F6/F7]",
-        on_click=lambda _: cargar_lista_compras(),
-        width=200,
-        height=40,
-        style=ft.ButtonStyle(
-            shape=ft.RoundedRectangleBorder(radius=10),
-            text_style=ft.TextStyle(size=15, weight="bold")
-        )
-    )
-
-    # Botón para imprimir la compra consultada.
-    # Solo visible cuando hay una compra cargada en modo consulta.
-    btn_imprimir_consulta = ft.Button(
-        "Imprimir consulta",
-        on_click=lambda _: imprimir_compra_consultada(),
-        width=200,
-        height=40,
-        visible=False,
-        bgcolor=ft.Colors.BLUE,
-        color=ft.Colors.WHITE,
-        style=ft.ButtonStyle(
-            shape=ft.RoundedRectangleBorder(radius=10),
-            text_style=ft.TextStyle(size=15, weight="bold")
-        )
-    )
-
-    # Botón para borrar/anular compra (atajo: F5).
-    # Color rojo para indicar acción destructiva.
-    btn_borrar_compra = ft.Button(
-        "Anular [F5]",
-        on_click=lambda _: borrar_compra_actual(),
-        width=200,
-        height=40,
-        bgcolor=ft.Colors.RED,
-        color=ft.Colors.WHITE,
-        style=ft.ButtonStyle(
-            shape=ft.RoundedRectangleBorder(radius=10),
-            text_style=ft.TextStyle(size=15, weight="bold")
-        )
-    )
-
-    # ---------------- TABLA PRODUCTOS ----------------
-
-    # Tabla principal de productos de la compra.
-    # Columnas: Codigo, Producto, Cantidad (editable), Unidad,
-    #           Precio unitario, Descuento (editable), Subtotal, Empresa, quitar.
-    tabla_productos = ft.DataTable(
-        columns=[
-            ft.DataColumn(ft.Text("Codigo")),
-            ft.DataColumn(ft.Text("Producto")),
-            ft.DataColumn(ft.Text("Cantidad")),
-            ft.DataColumn(ft.Text("Unidad")),
-            ft.DataColumn(ft.Text("Precio unitario")),
-            ft.DataColumn(ft.Text("Descuento")),
-            ft.DataColumn(ft.Text("Subtotal")),
-            ft.DataColumn(ft.Text("Empresa")),
-            ft.DataColumn(ft.Text("")),
-        ],
-        rows=[],
-        border=ft.Border.all(1, ft.Colors.BLACK),
-        border_radius=10,
-        vertical_lines=ft.BorderSide(1, ft.Colors.BLACK_26),
-        horizontal_lines=ft.BorderSide(1, ft.Colors.BLACK),
-    )
-
-    # ---------------- PANELES ----------------
-
-    # Panel izquierdo: encabezado, botones de acción, campo de proveedor
-    # y tabla de productos con scroll automático.
-    panel_izquierdo = ft.Container(
-        expand=True,
-        bgcolor=ft.Colors.WHITE,
-        border=ft.Border.all(1, ft.Colors.BLACK),
-        border_radius=10,
-        padding=20,
-        content=ft.Column(
-            [
-                # Encabezado: título y número de compra
-                ft.Row([ft.Text("Nueva compra", weight="bold", size=17), numeroCompra], alignment=ft.MainAxisAlignment.SPACE_BETWEEN),
-                # Fila de botones principales
-                ft.Row([btn_nueva_compra, btn_buscar_producto, btn_buscar_proveedor, btn_crear_pc], spacing=5),
-                ft.Divider(),
-                # Fila con título "Productos agregados" y campo de proveedor
-                ft.Row([ft.Text("Productos agregados", size=15, weight="bold"), nombreProveedor], spacing=20, alignment=ft.MainAxisAlignment.SPACE_BETWEEN),
-                # Tabla con scroll automático
-                ft.Container(expand=True, border_radius=10, content=ft.Column(expand=True, scroll=ft.ScrollMode.AUTO, controls=[ft.Row(scroll=ft.ScrollMode.AUTO, controls=[tabla_productos])]))
-            ],
-            expand=True,
-            spacing=20
-        )
-    )
-
-    # Panel derecho: resumen de compra, información de compra consultada
-    # y botones de acción secundarios. Ancho fijo de 230px.
-    panel_derecho = ft.Container(
-        width=230,
-        bgcolor=ft.Colors.WHITE,
-        border=ft.Border.all(1, ft.Colors.BLACK),
-        border_radius=10,
-        padding=20,
-        content=ft.Column(
-            [
-                # Título del resumen
-                ft.Text("Resumen de compra", weight="bold", size=17),
-                # Totales calculados dinámicamente
-                subtotal,
-                descuento,
-                ft.Divider(),
-                total,
-                ft.Divider(),
-
-                # Campos visibles solo en modo consulta
-                fechaCompra,
-                usuarioCompra,
-
-                ft.Divider(),
-                # Botones de acción (cada uno centrado en su fila)
-                ft.Row([btn_confirmar], spacing=10, alignment=ft.MainAxisAlignment.CENTER, vertical_alignment=ft.CrossAxisAlignment.CENTER),
-                ft.Row([btn_consultar], spacing=10, alignment=ft.MainAxisAlignment.CENTER, vertical_alignment=ft.CrossAxisAlignment.CENTER),
-                ft.Row([btn_imprimir_consulta], spacing=10, alignment=ft.MainAxisAlignment.CENTER, vertical_alignment=ft.CrossAxisAlignment.CENTER),
-                ft.Row([btn_borrar_compra], spacing=10, alignment=ft.MainAxisAlignment.CENTER, vertical_alignment=ft.CrossAxisAlignment.CENTER)
-            ],
-            spacing=20
-        )
-    )
-
     # ---------------- LAYOUT ----------------
+    def boton(texto, icono, atajo, tipo="normal"):
+        return boton_accion(texto, icono, lambda e: acciones[atajo](), atajo, tipo)
 
-    # Layout principal: barra superior + cuerpo dividido en dos paneles
-    contenido = (
-        ft.Column(
-            [
-                # Barra superior: logo, título, usuario, reloj y botón volver
-                ft.Container(
-                    bgcolor=ft.Colors.WHITE,
-                    border=ft.Border.all(1, ft.Colors.BLACK),
-                    padding=ft.Padding.symmetric(horizontal=20, vertical=10),
-                    content=ft.Row(
-                        [
-                            ft.Row([titulo, texto_usuario, texto_nombre, fecha_hora, Volver_menu], spacing=15, vertical_alignment=ft.CrossAxisAlignment.CENTER, expand=True, alignment=ft.MainAxisAlignment.CENTER),
-                            logo
-                        ],
-                        alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
-                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
-                        expand=True
-                    )
-                ),
-                # Cuerpo principal: panel izquierdo (tabla) + panel derecho (resumen)
-                ft.Row([panel_izquierdo, panel_derecho], expand=True, spacing=10, alignment=ft.MainAxisAlignment.START, vertical_alignment=ft.CrossAxisAlignment.START)
-            ],
+    boton_imprimir = boton_accion("Imprimir", ft.Icons.PRINT, lambda e: imprimir_consultada())
+    boton_imprimir.visible = False
+
+    barra_acciones = ft.Row([
+        boton("Buscar", ft.Icons.MANAGE_SEARCH, "F3"),
+        boton("Proveedor", ft.Icons.PERSON_SEARCH, "F1"),
+        boton("En espera", ft.Icons.PAUSE_CIRCLE, "F4"),
+        boton("Crear P/Prov", ft.Icons.PERSON_ADD, "F8"),
+        boton_accion("Consultar", ft.Icons.HISTORY, lambda e: navegar(1), "F6/F7"),
+        boton_imprimir,
+        boton("Borrar / Anular", ft.Icons.DELETE, "F5", "borrar"),
+    ], wrap=True, spacing=6)
+
+    panel_izquierdo = ft.Column([
+        ft.Row([encabezado, detalle_consulta], spacing=16),
+        barra_acciones,
+        pestanas,
+        ft.Container(
             expand=True,
-            spacing=0
-        )
+            content=ft.Column([ft.Row([tabla], scroll=ft.ScrollMode.AUTO)],
+                              expand=True, scroll=ft.ScrollMode.AUTO),
+        ),
+    ], expand=True, spacing=12)
+
+    panel_derecho = ft.Container(
+        width=280,
+        padding=16,
+        border=ft.Border.all(1, ft.Colors.BLACK_26),
+        border_radius=8,
+        content=ft.Column([
+            ft.Text("Proveedor", size=13, color=ft.Colors.GREY),
+            nombre_proveedor,
+            ft.Divider(),
+            texto_subtotal,
+            texto_descuento,
+            ft.Divider(),
+            ft.Text("Total", size=13, color=ft.Colors.GREY),
+            texto_total,
+            boton("Guardar compra", ft.Icons.SAVE, "F2", "cobrar"),
+        ], spacing=10),
     )
 
-    # Carga la primera compra guardada la primera vez que se muestra (ya montada)
-    cargada = False
+    contenido = ft.Row([panel_izquierdo, panel_derecho], expand=True, spacing=12,
+                       vertical_alignment=ft.CrossAxisAlignment.START)
 
-    def al_mostrar():
-        nonlocal cargada
-        if not cargada:
-            cargada = True
-            cargar_lista_compras()
+    def puede_salir():
+        avisos = []
+        if espera.actual["productos"]:
+            avisos.append("Tienes una compra sin guardar.")
+        n = espera.cuantos_en_espera()
+        if n > 0:
+            avisos.append(f"Tienes {n} compras en espera.")
+        return " ".join(avisos) or None
 
-    # El reloj espera solo a que el texto esté en la página
-    pagina.run_task(actualizar_hora)
-
-    return Seccion(contenido=contenido, al_teclado=teclado, al_mostrar=al_mostrar)
+    return Seccion(contenido=contenido, al_teclado=teclado, puede_salir=puede_salir)
