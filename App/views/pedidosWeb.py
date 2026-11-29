@@ -132,13 +132,13 @@ def pedidos_web(contexto: Contexto) -> Seccion:
             resultado = ventas_controller.entregar_pedido_web(id_pedido, usuario, vistas)
         except ValueError as err:
             # Alguien cambió el pedido en la web: se muestra el motivo y se recarga.
-            mensaje.value = str(err)
+            aviso(pagina, str(err), "error")
             seleccionado = None
             cargar()
             contexto.actualizar_pedidos()
             return
         except Exception as err:
-            mensaje.value = f"No se pudo entregar el pedido: {err}"
+            aviso(pagina, f"No se pudo entregar el pedido: {err}", "error")
             boton_entregar.disabled = False
             pagina.update()
             return

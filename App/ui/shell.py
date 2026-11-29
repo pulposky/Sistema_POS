@@ -157,9 +157,12 @@ class Shell:
                 await asyncio.sleep(60)
                 if self.usuario is None or self._sesion != sesion:
                     return
-                n = await asyncio.to_thread(self._contar)  # la base no congela la ventana
-                if self.usuario is not None and self._sesion == sesion:
-                    self.poner_contador("pedidos_web", n)
+                try:  # un fallo de un recuento no debe matar el bucle
+                    n = await asyncio.to_thread(self._contar)  # la base no congela la ventana
+                    if self.usuario is not None and self._sesion == sesion:
+                        self.poner_contador("pedidos_web", n)
+                except Exception as err:
+                    print(f"Error al actualizar el contador de pedidos: {err}")
 
         self.pagina.run_task(vigilar)
 

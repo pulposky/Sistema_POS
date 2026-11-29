@@ -165,6 +165,25 @@ vc.imprimir_factura_datos = lambda **k: True
 r = vc.entregar_pedido_web(31, {'id_usuario': 1})
 assert r['impreso'] is True and r['ruta_pdf'] is None
 
+# Tras guardar la venta nada puede lanzar: si falla leer el cliente, igual devuelve el id.
+vc.entregar_pedido = lambda id_pedido, id_usuario, lineas_vistas=None: {
+    'id_venta': 5, 'id_cliente': 7, 'pedido': {'nombre_cliente': 'Ana', 'metodo_pago': 'nequi'},
+    'resumen': {'lineas': [], 'total': 0, 'envio': 0, 'descuento': 0}}
+
+
+def sin_base(_id):
+    raise RuntimeError('sin base')
+
+
+vc.obtener_cliente_por_id = sin_base
+r = vc.entregar_pedido_web(31, {'id_usuario': 1})
+assert r['id_venta'] == 5 and r['impreso'] is True
+# Y si lo que falla es armar el ticket (resumen incompleto), tampoco lanza.
+vc.entregar_pedido = lambda id_pedido, id_usuario, lineas_vistas=None: {
+    'id_venta': 6, 'id_cliente': 1, 'pedido': {}, 'resumen': {'lineas': [{}], 'total': 0}}
+r = vc.entregar_pedido_web(31, {'id_usuario': 1})
+assert r['id_venta'] == 6 and r['impreso'] is False
+
 # Reimpresión: envío y cupón del pedido si cuadran con el total guardado.
 assert vc.ajustes_venta_web({'total': 36500, 'pedido_envio': 6000, 'pedido_descuento': 3500}, 34000) == (6000, 3500)
 # Si no cuadran (entrega en partes), se muestra solo la diferencia.

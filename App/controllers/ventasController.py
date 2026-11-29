@@ -132,34 +132,39 @@ def entregar_pedido_web(id_pedido, usuario, lineas_vistas=None):
     resultado = entregar_pedido(id_pedido, usuario.get("id_usuario", 1), lineas_vistas)
     pedido, resumen = resultado["pedido"], resultado["resumen"]
 
-    if resultado["id_cliente"] != 1:
-        cliente = obtener_cliente_por_id(resultado["id_cliente"]) or {}
-    else:
-        cliente = {"nombre": pedido.get("nombre_cliente") or "Consumidor final"}
-
-    productos_ticket = [
-        {
-            "id": l.get("codigo"),
-            "nombre": l["nombre"],
-            "cantidad": l["cantidad_presentacion"],
-            "unidad": l["nombre_presentacion"],
-            "precio": l["precio_presentacion"],
-            "subtotal": l["subtotal"],
-            "lugar": l.get("lugar") or "-",
-        }
-        for l in resumen["lineas"]
-    ]
-    ticket = dict(
-        cliente=cliente,
-        productos=productos_ticket,
-        total=resumen["total"],
-        metodo_pago=f"Pedido web #{id_pedido} ({pedido.get('metodo_pago') or 'pagado'})",
-        dinero_recibido=resumen["total"],
-        cambio=0,
-        envio=resumen["envio"],
-        descuento=resumen["descuento"],
-    )
+    # La venta ya está guardada: nada de aquí en adelante puede lanzar
     try:
+        if resultado["id_cliente"] != 1:
+            try:
+                cliente = obtener_cliente_por_id(resultado["id_cliente"]) or {}
+            except Exception as err:
+                print(f"Pedido #{id_pedido}: no se leyó el cliente para el ticket: {err}")
+                cliente = {}
+        else:
+            cliente = {"nombre": pedido.get("nombre_cliente") or "Consumidor final"}
+
+        productos_ticket = [
+            {
+                "id": l.get("codigo"),
+                "nombre": l["nombre"],
+                "cantidad": l["cantidad_presentacion"],
+                "unidad": l["nombre_presentacion"],
+                "precio": l["precio_presentacion"],
+                "subtotal": l["subtotal"],
+                "lugar": l.get("lugar") or "-",
+            }
+            for l in resumen["lineas"]
+        ]
+        ticket = dict(
+            cliente=cliente,
+            productos=productos_ticket,
+            total=resumen["total"],
+            metodo_pago=f"Pedido web #{id_pedido} ({pedido.get('metodo_pago') or 'pagado'})",
+            dinero_recibido=resumen["total"],
+            cambio=0,
+            envio=resumen["envio"],
+            descuento=resumen["descuento"],
+        )
         impreso, ruta_pdf = imprimir_o_ofrecer_pdf(resultado["id_venta"], usuario, ticket)
     except Exception as err:
         print(f"Pedido #{id_pedido} entregado, pero falló la impresión: {err}")
