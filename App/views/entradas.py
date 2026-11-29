@@ -10,6 +10,8 @@ de entrada en la base de datos a través de entradasController.
 Esta vista está restringida a usuarios con rol Admin o Administrador.
 
 Esc cierra los diálogos abiertos desde la carcasa (ui/shell.py).
+
+Atajos (sin modificadores): F3 agrega producto, F9 guarda la entrada.
 """
 
 from datetime import date
@@ -17,7 +19,7 @@ import flet as ft
 
 from controllers import entradasController
 from utils.buscarProducto import buscar_producto_view
-from utils.notificaciones import mostrar_notificacion
+from ui.componentes import aviso, boton_accion
 from ui.shell import Seccion, Contexto
 
 
@@ -39,9 +41,6 @@ def entradas_view(contexto: Contexto) -> Seccion:
         label="Observación o motivo", multiline=True, min_lines=2, width=500
     )
 
-    # Texto para mensajes de éxito/error
-    mensaje = ft.Text("", color=ft.Colors.RED)
-
     # Tabla que muestra los productos agregados a la entrada
     tabla = ft.DataTable(
         columns=[
@@ -54,15 +53,8 @@ def entradas_view(contexto: Contexto) -> Seccion:
     )
 
     def mostrar_mensaje(texto, error=True):
-        """
-        Muestra un mensaje en la vista y también como notificación temporal (SnackBar).
-        Si texto está vacío, limpia el mensaje.
-        """
-        mensaje.value = texto
-        mensaje.color = ft.Colors.RED if error else ft.Colors.GREEN
-        pagina.update()
-        if texto:
-            mostrar_notificacion(pagina, texto, error=error)
+        """Avisa con un SnackBar de error o de éxito."""
+        aviso(pagina, texto, "error" if error else "exito")
 
     def redibujar_tabla():
         """
@@ -87,7 +79,6 @@ def entradas_view(contexto: Contexto) -> Seccion:
                     entradasController.actualizar_cantidad_producto_entrada(
                         productos[idx], campo.value
                     )
-                    mostrar_mensaje("", error=False)
                 except ValueError as error:
                     mostrar_mensaje(str(error))
                     # Revierto al valor anterior si la validación falla
@@ -168,41 +159,26 @@ def entradas_view(contexto: Contexto) -> Seccion:
             mostrar_mensaje(str(error))
 
     # ================== INTERFAZ ==================
-    # Estructura: Columna principal con fila de título/botón, campos de entrada,
-    # botones de acción, mensaje y tabla de productos en un contenedor con borde
-    contenido = (
-        ft.Column(
-            [
-                # Fila superior: título a la izquierda, botón de volver a la derecha
-                ft.Row(
-                    [
-                        ft.Text("Entradas de inventario", size=22, weight="bold"),
-                        ft.Button("Volver a Vender", on_click=lambda _: contexto.ir_a("vender")),
-                    ],
-                    alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
-                ),
-                # Texto informativo sobre el funcionamiento de las entradas
-                ft.Text("Las entradas suman stock; no modifican precio ni costo."),
-                # Fila con campo de fecha y campo de observación
-                ft.Row([campo_fecha, campo_observacion], vertical_alignment=ft.CrossAxisAlignment.START),
-                # Fila con botones de acción: agregar producto y guardar entrada
-                ft.Row([
-                    ft.Button("Agregar producto", icon=ft.Icons.ADD, on_click=abrir_busqueda),
-                    ft.Button("Guardar entrada", icon=ft.Icons.SAVE, on_click=guardar_entrada),
-                ]),
-                # Mensaje de estado/error
-                mensaje,
-                # Contenedor de la tabla de productos con borde y scroll automático
-                ft.Container(
-                    content=ft.Row([tabla], scroll=ft.ScrollMode.AUTO),
-                    expand=True,
-                    padding=10,
-                    border=ft.Border.all(1, ft.Colors.GREY_300),
-                ),
-            ],
-            expand=True,       # Ocupa todo el espacio disponible
-            spacing=14,        # Espacio entre elementos
-        )
-    )
+    acciones = {"F3": lambda: abrir_busqueda(None), "F9": lambda: guardar_entrada(None)}
 
-    return Seccion(contenido=contenido)
+    def teclado(e: ft.KeyboardEvent) -> bool:
+        # Alt+F4, Ctrl+F9... no son atajos de Entradas
+        modificador = any(getattr(e, m, False) for m in ("ctrl", "alt", "shift", "meta"))
+        accion = acciones.get(e.key)
+        if not accion or modificador:
+            return False
+        accion()
+        return True
+
+    contenido = ft.Container(expand=True, padding=20, content=ft.Column([
+        ft.Text("Entradas de inventario", size=17, weight="bold"),
+        ft.Text("Las entradas suman stock; no modifican precio ni costo."),
+        ft.Row([campo_fecha, campo_observacion], vertical_alignment=ft.CrossAxisAlignment.START),
+        ft.Row([boton_accion("Agregar producto", ft.Icons.ADD, abrir_busqueda, "F3"),
+                boton_accion("Guardar entrada", ft.Icons.SAVE, guardar_entrada, "F9", "cobrar")],
+               wrap=True, spacing=10),
+        ft.Container(content=ft.Row([tabla], scroll=ft.ScrollMode.AUTO), expand=True,
+                     padding=10, border=ft.Border.all(1, ft.Colors.GREY_300), border_radius=10),
+    ], expand=True, spacing=12))
+
+    return Seccion(contenido=contenido, al_teclado=teclado)
