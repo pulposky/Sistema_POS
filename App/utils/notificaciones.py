@@ -1,4 +1,4 @@
-import flet as ft
+from ui.componentes import aviso
 
 # ============================================================================
 # MÓDULO DE NOTIFICACIONES SNACKBAR
@@ -23,12 +23,4 @@ def mostrar_notificacion(pagina, mensaje, error=False):
 
     La notificación se cierra automáticamente después de 3.5 segundos.
     """
-    snack = ft.SnackBar(
-        content=ft.Text(mensaje),
-        bgcolor=ft.Colors.RED if error else ft.Colors.GREEN,
-        duration=3500,
-    )
-    # Se agrega al overlay de la página para que aparezca encima de todo
-    pagina.overlay.append(snack)
-    snack.open = True
-    pagina.update()
+    aviso(pagina, mensaje, "error" if error else "exito")

@@ -1,0 +1,44 @@
+from typing import Callable
+
+import flet as ft
+
+from ui.tema import COLOR_BORRAR, COLOR_COBRAR
+from utils.confirmacion import confirmar_view
+
+_COLORES_AVISO = {"exito": COLOR_COBRAR, "error": COLOR_BORRAR, "info": None}
+
+
+def aviso(pagina: ft.Page, texto: str, tipo: str = "info") -> None:
+    """Muestra un SnackBar; tipo: "exito", "error" o "info"."""
+    if tipo not in _COLORES_AVISO:
+        raise ValueError(f"tipo de aviso desconocido: {tipo}")
+    snack = ft.SnackBar(content=ft.Text(texto), bgcolor=_COLORES_AVISO[tipo], duration=3500)
+    pagina.overlay.append(snack)
+    snack.open = True
+    pagina.update()
+
+
+def boton_accion(texto: str, icono, al_tocar, atajo: str | None = None,
+                 tipo: str = "normal") -> ft.Control:
+    """Botón con icono y atajo opcional; tipo: "normal", "cobrar" o "borrar"."""
+    if tipo not in ("normal", "cobrar", "borrar"):
+        raise ValueError(f"tipo de botón desconocido: {tipo}")
+    etiqueta = f"{texto} ({atajo})" if atajo else texto
+    color_texto = ft.Colors.WHITE if tipo != "normal" else None
+    fondo = {"cobrar": COLOR_COBRAR, "borrar": COLOR_BORRAR}.get(tipo)
+    return ft.Button(
+        content=ft.Row(
+            [ft.Icon(icono, color=color_texto), ft.Text(etiqueta, color=color_texto)],
+            tight=True,
+        ),
+        bgcolor=fondo,
+        on_click=al_tocar,
+    )
+
+
+def confirmar(pagina: ft.Page, mensaje: str, al_responder: Callable[[bool], None]) -> None:
+    """Muestra el diálogo de confirmación; al_responder recibe True o False."""
+    dialogo = confirmar_view(pagina, mensaje, al_responder)
+    pagina.overlay.append(dialogo)
+    dialogo.open = True
+    pagina.update()

@@ -25,6 +25,7 @@ from routers.navegacion import configurar_rutas
 # ---------------- BASE DE DATOS ----------------
 from database.bd import conectar
 from utils.roles import puede_ingresar, es_administrador
+from ui.tema import crear_tema
 
 
 def probar_conexion():
@@ -74,7 +75,7 @@ def main(pagina: ft.Page):
 
     pagina.theme_mode = ft.ThemeMode.LIGHT
     # Flet 1.1 pasó las superficies por defecto a blanco neutro; TONAL conserva el tono de antes
-    pagina.theme = ft.Theme(surfaces=ft.ThemeSurfaces.TONAL)
+    pagina.theme = crear_tema()
 
     pagina.window.icon = "Logo_sena.ico"
 
