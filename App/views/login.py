@@ -2,47 +2,29 @@
 Vista de inicio de sesión del sistema POS.
 
 Muestra un formulario con campos de usuario y contraseña dentro de una tarjeta
-centrada. Al autenticarse correctamente, navega al menú principal pasando los
-datos del usuario logueado. Permite volver a la pantalla de bienvenida con
-Escape o el botón "Volver".
+centrada. Devuelve una Seccion que la carcasa (ui/shell.py) muestra sin menú.
 
 Atajos de teclado:
     Enter  -> Intenta iniciar sesión (desde cualquier campo).
-    Escape -> Regresa a la pantalla de bienvenida (inicio_view).
 
 Navegación:
-    ir_a_main()   -> Pantalla de bienvenida (inicio_view).
-    ir_a_menu(d)  -> Menú principal con los datos del usuario autenticado.
+    al_entrar(d) -> La carcasa entra al sistema con el usuario autenticado.
 """
 
 import flet as ft
-import os
 from models.loginModel import iniciar_sesion
+from ui.shell import Seccion
 # =========================================================
 # LOGIN
 # =========================================================
-def login_view(pagina: ft.Page, ir_a_main, ir_a_menu):
+def login_view(pagina: ft.Page, al_entrar) -> Seccion:
     """
-    Renderiza la pantalla de login y maneja la autenticación.
+    Construye la pantalla de login y maneja la autenticación.
 
     Parámetros:
         pagina     -> Instancia de la página Flet actual.
-        ir_a_main  -> Callback para navegar a la pantalla de bienvenida.
-        ir_a_menu  -> Callback para navegar al menú principal. Se le pasa
-                      el diccionario del usuario autenticado.
+        al_entrar  -> Callback al autenticarse; recibe el diccionario del usuario.
     """
-
-    # Limpio la consola y la pantalla
-    os.system('cls')
-    pagina.clean()
-
-    # Tamaño de la ventana para el login
-    pagina.window.width = 400
-    pagina.window.height = 600
-
-    # Centro todo el contenido
-    pagina.horizontal_alignment = ft.CrossAxisAlignment.CENTER
-    pagina.vertical_alignment = ft.MainAxisAlignment.CENTER
 
     # ---------------- FUNCIONES ----------------
 
@@ -57,11 +39,9 @@ def login_view(pagina: ft.Page, ir_a_main, ir_a_menu):
             # Si las credenciales son correctas navego al menu
             resultado = iniciar_sesion(usuario.value, password.value)
             if resultado:
-                # Login exitoso: muestro mensaje verde y navego al menú
-                # pasando el diccionario del usuario (contiene id, nombre, rol, etc.)
-                mensaje.value = "¡Inicio de sesión exitoso!"
-                mensaje.color = "green"
-                ir_a_menu(resultado)
+                # Login exitoso: la carcasa reemplaza esta pantalla por el menú
+                al_entrar(resultado)
+                return
             else:
                 # Credenciales incorrectas: muestro mensaje en rojo
                 mensaje.value = "Usuario o contraseña incorrectos."
@@ -113,33 +93,10 @@ def login_view(pagina: ft.Page, ir_a_main, ir_a_menu):
         on_click=lambda e: actualizar_mensaje()
     )
 
-    async def teclado(e: ft.KeyboardEvent):
-        """
-        Manejador de eventos de teclado global para esta vista.
-        Escape: vuelve a la pantalla de bienvenida.
-        """
-        # Si el usuario presiona Escape vuelvo al main
-        if e.key == "Escape":
-            ir_a_main()
-
-
-    # Activo la deteccion de teclado en la pagina
-    pagina.on_keyboard_event = teclado
-
-    # Boton para volver al main
-    # Navega a la pantalla de bienvenida sin autenticar
-    btn_return = ft.Button(
-        "Volver",
-        bgcolor="gray",
-        color="black",
-        width=200,
-        on_click=lambda e: ir_a_main()
-    )
-
     # ---------------- INTERFAZ ----------------
     # Construyo la interfaz como un Container con estilo de tarjeta (sombra y bordes redondeados)
     # que contiene una Columna centrada con todos los controles apilados verticalmente
-    pagina.add(
+    return Seccion(
         ft.Container(
             content=ft.Column(
                 [
@@ -149,12 +106,12 @@ def login_view(pagina: ft.Page, ir_a_main, ir_a_menu):
                     usuario,                                    # Campo de usuario
                     password,                                   # Campo de contraseña
                     btn_login,                                  # Botón de ingreso
-                    btn_return,                                 # Botón de retorno
                     mensaje                                     # Mensaje de éxito/error
                 ],
                 alignment=ft.MainAxisAlignment.CENTER,         # Centrado vertical
                 horizontal_alignment=ft.CrossAxisAlignment.CENTER,  # Centrado horizontal
-                spacing=15                                     # Espacio entre elementos
+                spacing=15,                                    # Espacio entre elementos
+                tight=True                                     # Alto justo, para quedar centrada
             ),
             padding=30,                                        # Relleno interior
             border_radius=15,                                  # Bordes redondeados

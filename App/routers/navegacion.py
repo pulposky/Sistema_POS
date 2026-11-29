@@ -20,9 +20,8 @@ La función principal `configurar_rutas` retorna:
 
 # Módulo central de navegación.
 # Define las rutas y redirige entre las pantallas del sistema.
-from views.inicio import inicio_view
-from views.login import login_view
-from views.menu import menu_view
+import flet as ft
+
 from views.vender import vender
 from views.remision import remision
 from views.comprar import compras_view
@@ -34,10 +33,11 @@ from views.actualizarFacturas import actualizar_facturas_view
 from views.adminPanel import admin_panel_view
 from utils.roles import es_administrador
 from utils.solicitarAdmin import solicitar_password_admin
+from ui.shell import Seccion
 
 
 # Función encargada de centralizar las rutas de la aplicación
-def configurar_rutas(pagina):
+def configurar_rutas(pagina, shell):
     """
     Crea y retorna todas las rutas de navegación de la aplicación.
 
@@ -50,6 +50,8 @@ def configurar_rutas(pagina):
         pagina (ft.Page): La ventana principal de Flet. Se pasa a cada
                           vista para que pueda manipular el contenido
                           de la página.
+        shell (Shell): La carcasa; "volver al menú/inicio" de las vistas
+                       viejas regresa a ella.
 
     Retorna:
         tuple: Una tupla con:
@@ -65,11 +67,7 @@ def configurar_rutas(pagina):
         No requiere datos de usuario ya que es la primera pantalla
         que se muestra al abrir la aplicación.
         """
-        inicio_view(
-            pagina,
-            ir_a_login,   # Desde inicio solo se puede ir al login...
-            ir_a_admin    # ...o al Panel de Administración (con clave admin)
-        )
+        shell.montar()  # la bienvenida ya no existe: vuelve a la carcasa
 
     # -------- ADMINISTRACIÓN --------
     def ir_a_admin():
@@ -98,11 +96,7 @@ def configurar_rutas(pagina):
         Recibe callbacks para volver al inicio (si el usuario cancela)
         o ir al menú principal (cuando el login es exitoso).
         """
-        login_view(
-            pagina,
-            ir_a_inicio,  # Volver al inicio (botón atrás / cerrar sesión)
-            ir_a_menu     # Ir al menú tras autenticarse correctamente
-        )
+        shell.mostrar_login()
 
     # -------- MENU --------
     def ir_a_menu(usuario):
@@ -117,19 +111,7 @@ def configurar_rutas(pagina):
                             personalizar el menú según permisos y
                             para pasar a las vistas que lo necesiten.
         """
-        menu_view(
-            pagina,
-            ir_a_login,              # Cerrar sesión
-            ir_a_vender,             # Ir a módulo de ventas
-            ir_a_remision,           # Ir a módulo de remisiones
-            usuario,                 # Datos del usuario logueado
-            ir_a_compras,            # Ir a módulo de compras
-            ir_a_inventario,         # Ir a módulo de inventario
-            ir_a_consultar_facturas, # Ir a consulta de facturas
-            ir_a_nuevo_usuario,      # Ir a creación de usuarios
-            ir_a_entradas,           # Ir a módulo de entradas
-            ir_a_actualizar_facturas # Ir a actualización de facturas
-        )
+        shell.montar()  # el menú de botones ya no existe: vuelve a la carcasa
 
     # -------- VENDER --------
     def ir_a_vender(usuario):
@@ -283,3 +265,36 @@ def configurar_rutas(pagina):
     }
 
     return rutas, ir_a_inicio
+
+
+# -------- ADAPTADOR TEMPORAL (Tarea 6 lo borra) --------
+# Mientras una vista vieja no devuelva una Seccion, su ítem del menú abre la vista
+# vieja (que toma la página entera); su "volver" llama a shell.montar(), que rearma
+# la carcasa mostrando esta sección de relevo.
+def registrar_vistas_viejas(pagina, shell):
+    """Registra en la carcasa un adaptador por cada vista vieja. Devuelve las rutas."""
+    rutas, _ = configurar_rutas(pagina, shell)
+    abrir = {
+        "vender": lambda u, kw: rutas["vender"](u),
+        "pedidos_web": lambda u, kw: rutas["vender"](u),  # el diálogo F9 vive en Vender
+        "facturas": lambda u, kw: rutas["consultar_facturas"](u),
+        "inventario": lambda u, kw: rutas["inventario"](u),
+        "compras": lambda u, kw: rutas["compras"](u),
+        "remisiones": lambda u, kw: rutas["remision"](u),
+        "entradas": lambda u, kw: rutas["entradas"](u, admin_authorized="admin" in kw),
+        "admin": lambda u, kw: admin_panel_view(pagina, shell.montar, kw.get("admin") or u),
+    }
+
+    def adaptador(clave):
+        def fabrica(ctx):
+            def mostrar():
+                abrir[clave](ctx.usuario, shell.kw)
+            relevo = ft.Container(
+                ft.Button(f"Abrir {clave.replace('_', ' ').capitalize()}", on_click=lambda e: mostrar()),
+                alignment=ft.Alignment.CENTER, expand=True)
+            return Seccion(relevo, al_mostrar=mostrar)
+        return fabrica
+
+    for clave in abrir:
+        shell.registrar(clave, adaptador(clave))
+    return rutas

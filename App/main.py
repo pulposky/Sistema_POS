@@ -8,7 +8,7 @@ Se encarga de:
   - Resolver qué vista abrir según las variables de entorno
     (POS_VIEW y POS_USUARIO), lo que permite abrir ventanas
     secundarias desde el módulo de seguridad/permisos.
-  - De lo contrario, lanzar la pantalla de inicio estándar.
+  - De lo contrario, abrir la carcasa (ui/shell.py) en el inicio de sesión.
 
 La app se ejecuta con `ft.run(main, assets_dir="assets")` al final
 del archivo, lo que arranca el loop de eventos de Flet.
@@ -20,12 +20,12 @@ import flet as ft
 
 # Punto de entrada principal del sistema.
 # Aquí se inicia la aplicación y se define el comportamiento inicial de la ventana.
-from routers.navegacion import configurar_rutas
+from routers.navegacion import registrar_vistas_viejas
 
 # ---------------- BASE DE DATOS ----------------
 from database.bd import conectar
 from utils.roles import puede_ingresar, es_administrador
-from ui.tema import crear_tema
+from ui.shell import Shell
 
 
 def probar_conexion():
@@ -59,7 +59,7 @@ def main(pagina: ft.Page):
       entrada) y POS_USUARIO contiene los datos del usuario en JSON,
       abre esa vista directamente como ventana secundaria.
     - Si no hay variables de entorno o la vista no es reconocida,
-      se muestra la pantalla de inicio estándar.
+      se muestra el inicio de sesión de la carcasa.
 
     Parámetros:
         pagina (ft.Page): Objeto que representa la ventana principal
@@ -74,15 +74,12 @@ def main(pagina: ft.Page):
     pagina.title = "SENA"
 
     pagina.theme_mode = ft.ThemeMode.LIGHT
-    # Flet 1.1 pasó las superficies por defecto a blanco neutro; TONAL conserva el tono de antes
-    pagina.theme = crear_tema()
-
     pagina.window.icon = "Logo_sena.ico"
 
-    # Inicio las rutas disponibles de la app
-    # configurar_rutas retorna un diccionario de funciones de navegación
-    # y la función de inicio por defecto
-    rutas, iniciar = configurar_rutas(pagina)
+    # La carcasa pone el tema, maximiza y lleva el teclado central
+    shell = Shell(pagina)
+    registrar_vistas_viejas(pagina, shell)
+    iniciar = shell.mostrar_login
 
     # Leo la vista que se debe abrir desde la nueva instancia
     # POS_VIEW se establece cuando el módulo de seguridad lanza una
@@ -106,25 +103,25 @@ def main(pagina: ft.Page):
         # Deserializo el JSON del usuario; si viene vacío, queda en None
         usuario = json.loads(usuario_json) if usuario_json else None
         if usuario_autorizado_para_vista(usuario, vista):
-            rutas["vender"](usuario)
+            shell.entrar(usuario, "vender")
         else:
             iniciar()
     elif vista in {"compra", "compras"}:
         usuario = json.loads(usuario_json) if usuario_json else None
         if usuario_autorizado_para_vista(usuario, vista):
-            rutas["compras"](usuario)
+            shell.entrar(usuario, "compras")
         else:
             iniciar()
     elif vista == "remision":
         usuario = json.loads(usuario_json) if usuario_json else None
         if usuario_autorizado_para_vista(usuario, vista):
-            rutas["remision"](usuario)
+            shell.entrar(usuario, "remisiones")
         else:
             iniciar()
     elif vista in {"entrada", "entradas"}:
         usuario = json.loads(usuario_json) if usuario_json else None
         if usuario_autorizado_para_vista(usuario, vista):
-            rutas["entradas"](usuario)
+            shell.entrar(usuario, "entradas")
         else:
             iniciar()
     else:

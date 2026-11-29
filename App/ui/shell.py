@@ -1,0 +1,201 @@
+"""Carcasa del POS: una sola ventana con login, menú lateral y un teclado central."""
+
+from dataclasses import dataclass
+from typing import Callable
+
+import flet as ft
+
+from ui.componentes import aviso, confirmar
+from ui.tema import crear_tema
+from utils.roles import es_administrador, es_facturador
+
+
+@dataclass
+class Seccion:
+    contenido: ft.Control
+    al_teclado: Callable[[ft.KeyboardEvent], bool] | None = None
+    al_mostrar: Callable[[], None] | None = None
+    puede_salir: Callable[[], str | None] | None = None
+
+
+@dataclass
+class Contexto:
+    pagina: object
+    usuario: dict
+    ir_a: Callable[..., None]
+    pedir_admin: Callable[[Callable[[dict], None]], None]
+
+
+# (clave, texto, icono, solo_admin)
+ITEMS_MENU = [
+    ("vender", "Vender", ft.Icons.POINT_OF_SALE, False),
+    ("pedidos_web", "Pedidos web", ft.Icons.SHOPPING_BAG, False),
+    ("facturas", "Facturas", ft.Icons.RECEIPT_LONG, False),
+    ("inventario", "Inventario", ft.Icons.INVENTORY_2, False),
+    ("compras", "Compras", ft.Icons.SHOPPING_CART, False),
+    ("remisiones", "Remisiones", ft.Icons.LOCAL_SHIPPING, False),
+    ("entradas", "Entradas", ft.Icons.MOVE_TO_INBOX, True),
+    ("admin", "Admin", ft.Icons.ADMIN_PANEL_SETTINGS, True),
+    ("soporte", "Soporte", ft.Icons.HELP_OUTLINE, False),
+    ("salir", "Salir", ft.Icons.LOGOUT, False),
+]
+_TEXTOS = {clave: texto for clave, texto, _, _ in ITEMS_MENU}
+
+
+def items_visibles(rol: str) -> list[tuple[str, bool]]:
+    """Ítems del menú para el rol; el facturador ve los de admin con candado."""
+    if es_administrador(rol):
+        return [(clave, False) for clave, *_ in ITEMS_MENU]
+    if es_facturador(rol):
+        return [(clave, solo_admin) for clave, _, _, solo_admin in ITEMS_MENU]
+    raise PermissionError(f"rol sin acceso al POS: {rol}")
+
+
+class Shell:
+    def __init__(self, pagina):
+        self.pagina = pagina
+        self.usuario = None
+        self.kw = {}  # argumentos del último ir_a (ej. admin=... tras desbloquear)
+        self._fabricas = {}
+        self._secciones = {}
+        self._activa = None
+        self._clave_activa = None
+        self._contadores = {}
+        pagina.window.maximized = True
+        pagina.theme = crear_tema()
+        pagina.on_keyboard_event = self._teclado
+
+    # ---------- API ----------
+    def registrar(self, clave, fabrica: Callable[[Contexto], Seccion]):
+        self._fabricas[clave] = fabrica
+
+    def mostrar_login(self):
+        from views.login import login_view
+        self.usuario = None
+        self._clave_activa = None
+        self._activa = login_view(self.pagina, self.entrar)
+        self.pagina.on_keyboard_event = self._teclado
+        self.pagina.clean()
+        self.pagina.add(ft.Container(self._activa.contenido, alignment=ft.Alignment.CENTER, expand=True))
+        self.pagina.update()
+
+    def entrar(self, usuario: dict, clave="vender"):
+        """Al iniciar sesión: arma la ventana con menú y abre Vender (u otra sección)."""
+        try:
+            self._visibles = items_visibles(usuario.get("rol"))
+        except PermissionError:
+            aviso(self.pagina, "Este usuario no tiene acceso al sistema.", "error")
+            return
+        self.usuario = usuario
+        self._ctx = Contexto(self.pagina, usuario, self.ir_a, self.pedir_admin)
+        self.montar()
+        self.ir_a(clave)
+
+    def ir_a(self, clave, **kw):
+        if clave == "salir":
+            self.salir()
+            return
+        if dict(self._visibles).get(clave) and "admin" not in kw:
+            self.pedir_admin(lambda admin: self.ir_a(clave, admin=admin))
+            return
+        if clave not in self._fabricas:
+            aviso(self.pagina, f"{_TEXTOS.get(clave, clave)}: próximamente", "info")
+            self._pintar()
+            return
+        self.kw = kw
+        if clave not in self._secciones:
+            self._secciones[clave] = self._fabricas[clave](self._ctx)
+        self._clave_activa = clave
+        self._activa = self._secciones[clave]
+        self._pintar()
+        if self._activa.al_mostrar:
+            self._activa.al_mostrar()
+
+    def poner_contador(self, clave, n: int | None):
+        self._contadores[clave] = n
+        if self.usuario:
+            self._pintar()
+
+    def pedir_admin(self, al_autorizar: Callable[[dict], None]):
+        from utils.solicitarAdmin import solicitar_password_admin
+
+        def respuesta(admin):
+            if admin:
+                al_autorizar(admin)
+
+        dialogo = solicitar_password_admin(self.pagina, respuesta)
+        self.pagina.overlay.append(dialogo)
+        dialogo.open = True
+        self.pagina.update()
+
+    def salir(self):
+        avisos = [t for s in self._secciones.values() if s.puede_salir and (t := s.puede_salir())]
+
+        def cerrar(si=True):
+            if si:
+                self._secciones.clear()
+                self.mostrar_login()
+            else:
+                self._pintar()
+
+        if avisos:
+            confirmar(self.pagina, "\n".join(avisos) + "\n¿Salir igual?", cerrar)
+        else:
+            cerrar()
+
+    # ---------- Ventana ----------
+    def montar(self):
+        """(Re)arma el menú y el área de contenido; también al volver de una vista vieja."""
+        self.pagina.window.maximized = True
+        self.pagina.on_keyboard_event = self._teclado
+        self.pagina.horizontal_alignment = ft.CrossAxisAlignment.START
+        self.pagina.vertical_alignment = ft.MainAxisAlignment.START
+        self._rail = ft.NavigationRail(on_change=self._al_elegir, label_type=ft.NavigationRailLabelType.ALL,
+                                       leading=ft.Image(src="Logo_sena.png", width=72))
+        self._titulo = ft.Text(size=18, weight=ft.FontWeight.BOLD)
+        self._area = ft.Container(expand=True)
+        self.pagina.clean()
+        self.pagina.add(ft.Row([self._rail, ft.VerticalDivider(width=1),
+                                ft.Column([self._titulo, self._area], expand=True)], expand=True))
+        if self._activa and self._clave_activa:
+            self._pintar()
+
+    def _pintar(self):
+        iconos = {clave: icono for clave, _, icono, _ in ITEMS_MENU}
+        self._rail.destinations = [
+            ft.NavigationRailDestination(
+                icon=ft.Icons.LOCK if bloqueado else iconos[clave],
+                label=_TEXTOS[clave],
+                badge=str(self._contadores[clave]) if self._contadores.get(clave) else None,
+            )
+            for clave, bloqueado in self._visibles
+        ]
+        claves = [c for c, _ in self._visibles]
+        self._rail.selected_index = claves.index(self._clave_activa) if self._clave_activa in claves else None
+        if self._activa:
+            self._area.content = self._activa.contenido
+            self._titulo.value = f"{_TEXTOS.get(self._clave_activa, '')} · {self.usuario.get('nombre', '')}"
+        self.pagina.update()
+
+    def _al_elegir(self, e):
+        self.ir_a(self._visibles[e.control.selected_index][0])
+
+    # ---------- Teclado ----------
+    def _dialogo_abierto(self):
+        for control in list(self.pagina.overlay) + [getattr(self.pagina, "dialog", None)]:
+            if isinstance(control, ft.AlertDialog) and control.open:
+                return control
+        return None
+
+    def _teclado(self, e):
+        dialogo = self._dialogo_abierto()
+        if dialogo:
+            if e.key == "Escape":
+                dialogo.open = False
+                self.pagina.update()
+            return
+        if self.usuario and e.ctrl and len(e.key) == 1 and e.key in "1234567":
+            self.ir_a(self._visibles[int(e.key) - 1][0])
+            return
+        if self._activa and self._activa.al_teclado:
+            self._activa.al_teclado(e)
