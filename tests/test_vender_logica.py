@@ -52,6 +52,16 @@ assert r["impreso"] is False and os.path.isfile(r["ruta_pdf"]), r
 vc.imprimir_factura_datos = revienta  # ya guardada: la impresora que revienta no propaga
 r = vc.confirmar_factura(pago, lineas, None, usuario)
 assert r["id_factura"] == 7 and r["impreso"] is False and os.path.isfile(r["ruta_pdf"]), r
+# El PDF revienta (disco lleno, permisos): la venta guardada se devuelve igual, sin PDF
+pdf_real = vc.generar_factura_pdf
+def pdf_revienta(**_):
+    raise OSError("disco lleno")
+vc.generar_factura_pdf = pdf_revienta
+for impresora in (lambda **_: True, lambda **_: False):
+    vc.imprimir_factura_datos = impresora
+    r = vc.confirmar_factura(pago, lineas, None, usuario)
+    assert r["id_factura"] == 7 and r["ruta_pdf"] is None, r
+vc.generar_factura_pdf = pdf_real
 vc.guardar_factura = lambda datos, productos: None
 assert vc.confirmar_factura(pago, lineas, None, usuario) is None
 
@@ -69,6 +79,8 @@ assert vc.numero_valido("1,5", 0) == 1.5 and vc.numero_valido("0", None) == 0
 for malo in ("nan", "inf", "-inf", "NaN", "abc", "", None):
     assert vc.numero_valido(malo, None) is None, malo
 assert vc.numero_valido("0", 0) is None and vc.numero_valido("-2", 0) is None
+
+confirmar_real = vc.confirmar_factura
 
 # ---------------- Pantalla Vender con página falsa (sin BD ni impresora) ----------------
 import flet as ft
@@ -148,4 +160,17 @@ assert tecla("F4", alt=True) is False and tecla("F5", ctrl=True) is False and le
 assert tecla("F4") and sec.puede_salir() == "Tienes 1 ventas en espera."
 buscador.value = "770"; buscador.on_submit(None)
 assert sec.puede_salir() == "Tienes una venta sin cobrar. Tienes 1 ventas en espera."
+
+# Guardada pero el PDF revienta (confirmar_factura real): la venta se cierra y se avisa
+vc.confirmar_factura = confirmar_real
+vc.guardar_factura = lambda datos, productos: 20
+vc.imprimir_factura_datos = lambda **_: True
+vc.generar_factura_pdf = pdf_revienta
+for d in pag.overlay:
+    if isinstance(d, ft.AlertDialog):
+        d.open = False
+assert tecla("F2")
+pagos[-1][1]({"metodo_pago": "Efectivo", "dinero_recibido": 1000, "cambio": 0})
+assert not tabla.rows and "no se pudo generar el PDF" in avisos()[-1], avisos()[-1]
+assert sec.puede_salir() == "Tienes 1 ventas en espera."
 print("OK")

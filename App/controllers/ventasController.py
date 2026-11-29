@@ -613,22 +613,28 @@ def confirmar_factura(pago, productos, cliente, usuario):
     if not id_factura:
         return None
 
-    # Ticket con los datos en memoria (conserva presentación y desglose del pago mixto)
-    ticket = dict(
-        cliente=cliente,
-        productos=list(productos),
-        total=total_valor,
-        metodo_pago=pago["metodo_pago"],
-        dinero_recibido=pago["dinero_recibido"],
-        cambio=pago["cambio"],
-        efectivo=pago.get("efectivo", 0),
-        transferencia=pago.get("transferencia", 0),
-        notas_empresa=notas_empresa or None,
-    )
-    impreso, ruta_pdf = imprimir_o_ofrecer_pdf(id_factura, usuario, ticket)
-    if impreso:
-        # El PDF se archiva siempre, como antes; sin abrirlo
-        ruta_pdf = generar_factura_pdf(id_factura=id_factura, usuario=usuario, abrir=False, **ticket)
+    # La venta ya está guardada: nada de aquí en adelante puede lanzar, o la venta
+    # quedaría abierta en pantalla y se podría cobrar (y descontar stock) otra vez.
+    impreso, ruta_pdf = False, None
+    try:
+        # Ticket con los datos en memoria (conserva presentación y desglose del pago mixto)
+        ticket = dict(
+            cliente=cliente,
+            productos=list(productos),
+            total=total_valor,
+            metodo_pago=pago["metodo_pago"],
+            dinero_recibido=pago["dinero_recibido"],
+            cambio=pago["cambio"],
+            efectivo=pago.get("efectivo", 0),
+            transferencia=pago.get("transferencia", 0),
+            notas_empresa=notas_empresa or None,
+        )
+        impreso, ruta_pdf = imprimir_o_ofrecer_pdf(id_factura, usuario, ticket)
+        if impreso:
+            # El PDF se archiva siempre, como antes; sin abrirlo
+            ruta_pdf = generar_factura_pdf(id_factura=id_factura, usuario=usuario, abrir=False, **ticket)
+    except Exception as err:
+        print(f"Venta {id_factura} guardada; falló el ticket o el PDF: {err}")
 
     return {
         "id_factura": id_factura,

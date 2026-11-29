@@ -304,8 +304,10 @@ def vender(contexto: Contexto) -> Seccion:
         pintar()
         numero = resultado["id_factura"]
         ruta = resultado.get("ruta_pdf")
-        if resultado.get("impreso"):
+        if resultado.get("impreso") and ruta:
             aviso(pagina, f"Venta #{numero} guardada.", "exito")
+        elif resultado.get("impreso"):
+            aviso(pagina, f"Venta #{numero} guardada, pero no se pudo generar el PDF.", "info")
         elif ruta:
             aviso(pagina, f"Venta #{numero} guardada, pero el ticket no se imprimió.", "error",
                   accion=("Abrir PDF", lambda: _abrir_archivo(ruta)))
