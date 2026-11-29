@@ -58,8 +58,6 @@ def buscar_cliente_view(pagina: ft.Page, mostrar_cliente_seleccionado):
     # Datos editables del cliente
     cliente_datos_editables = {}
 
-    # Guardo el teclado anterior para restaurarlo al cerrar el dialogo
-    teclado_anterior = pagina.on_keyboard_event
 
     # Evita que el dialogo se cierre mas de una vez
     dialogo_cerrado = False
@@ -644,10 +642,6 @@ def buscar_cliente_view(pagina: ft.Page, mostrar_cliente_seleccionado):
         dialogo_cerrado = True
         dialog.open = False
 
-        # Devuelvo el teclado a la vista que estaba antes
-        if pagina.on_keyboard_event == teclado_pagina:
-            pagina.on_keyboard_event = teclado_anterior
-
         pagina.update()
 
     def cancelar(e=None):
@@ -671,10 +665,6 @@ def buscar_cliente_view(pagina: ft.Page, mostrar_cliente_seleccionado):
         if fase == "resultados":
             return
 
-    async def teclado_pagina(e: ft.KeyboardEvent):
-        """Wrapper del handler de teclado para la página."""
-        await teclado(e)
-
     # -------- DIALOG --------
 
     # Dialogo que contiene busqueda y resultados de clientes
@@ -693,8 +683,8 @@ def buscar_cliente_view(pagina: ft.Page, mostrar_cliente_seleccionado):
         on_dismiss=cancelar
     )
 
-    # Reemplazo temporalmente el teclado de vender.py
-    pagina.on_keyboard_event = teclado_pagina
+    # El teclado del diálogo lo enruta la carcasa (ui/shell.py)
+    dialog.al_teclado = teclado
 
     # Retorno el dialogo para que vender.py lo abra
     return dialog

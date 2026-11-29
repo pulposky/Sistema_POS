@@ -52,8 +52,6 @@ def Crear(pagina: ft.Page, callback, tipo_tercero="cliente"):
     Retorna:
         ft.AlertDialog: Componente de diálogo listo para mostrarse.
     """
-    # Guardo el teclado de la vista anterior para restaurarlo al cerrar
-    teclado_anterior = pagina.on_keyboard_event
 
     # Opcion seleccionada por defecto (Producto)
     opcion_seleccionada = "CrearP"
@@ -219,10 +217,6 @@ def Crear(pagina: ft.Page, callback, tipo_tercero="cliente"):
             return
         dialogo_cerrado = True
         dialog.open = False
-
-        # Solo restauro si el teclado sigue siendo el de este dialogo
-        if pagina.on_keyboard_event == teclado_pagina:
-            pagina.on_keyboard_event = teclado_anterior
 
         pagina.update()
 
@@ -475,10 +469,6 @@ def Crear(pagina: ft.Page, callback, tipo_tercero="cliente"):
         elif e.key == "Enter":
             confirmar()
 
-    # Reemplazo temporalmente el teclado de vender.py
-    async def teclado_pagina(e: ft.KeyboardEvent):
-        await teclado(e)
-
     # -------- DIALOG --------
 
     # Construyo el diálogo modal con los radio buttons, formularios y botones
@@ -501,7 +491,7 @@ def Crear(pagina: ft.Page, callback, tipo_tercero="cliente"):
         actions_alignment=ft.MainAxisAlignment.END
     )
 
-    # Activo el teclado de este dialogo
-    pagina.on_keyboard_event = teclado_pagina
+    # El teclado del diálogo lo enruta la carcasa (ui/shell.py)
+    dialog.al_teclado = teclado
 
     return dialog

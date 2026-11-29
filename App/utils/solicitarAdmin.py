@@ -38,8 +38,6 @@ def solicitar_password_admin(pagina: ft.Page, callback):
     Retorna:
         ft.AlertDialog: Componente de diálogo listo para mostrarse.
     """
-    # Guardo el handler de teclado actual para restaurarlo al cerrar
-    teclado_anterior = pagina.on_keyboard_event
     dialogo_cerrado = False
 
     def cerrar_dialogo():
@@ -49,9 +47,6 @@ def solicitar_password_admin(pagina: ft.Page, callback):
             return
         dialogo_cerrado = True
         dialog.open = False
-        # Solo restauro si el teclado sigue siendo el de este diálogo
-        if pagina.on_keyboard_event == teclado_pagina:
-            pagina.on_keyboard_event = teclado_anterior
         pagina.update()
 
     def validar(e=None):
@@ -85,10 +80,6 @@ def solicitar_password_admin(pagina: ft.Page, callback):
             cancelar()
         elif e.key == "Enter":
             validar()
-
-    async def teclado_pagina(e: ft.KeyboardEvent):
-        """Wrapper del handler de teclado para la página."""
-        await teclado(e)
 
     # Campo donde se escribe la contraseña del administrador
     campo_password = ft.TextField(
@@ -130,6 +121,6 @@ def solicitar_password_admin(pagina: ft.Page, callback):
         actions_alignment=ft.MainAxisAlignment.END
     )
 
-    # Reemplazo el teclado temporalmente para que Escape y Enter funcionen
-    pagina.on_keyboard_event = teclado_pagina
+    # El teclado del diálogo lo enruta la carcasa (ui/shell.py)
+    dialog.al_teclado = teclado
     return dialog

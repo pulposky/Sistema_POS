@@ -171,16 +171,11 @@ def entregar_pedido_view(pagina: ft.Page, usuario, al_entregar):
             return
         dialogo_cerrado = True
         dialog.open = False
-        # Devuelvo el teclado a la vista que estaba antes
-        if pagina.on_keyboard_event == teclado:
-            pagina.on_keyboard_event = teclado_anterior
         pagina.update()
 
     async def teclado(e: ft.KeyboardEvent):
         if e.key == "Escape":
             cerrar_dialogo()
-
-    teclado_anterior = pagina.on_keyboard_event
 
     # ---------------- DIALOG ----------------
     dialog = ft.AlertDialog(
@@ -200,6 +195,6 @@ def entregar_pedido_view(pagina: ft.Page, usuario, al_entregar):
         on_dismiss=cerrar_dialogo,
     )
 
-    pagina.on_keyboard_event = teclado
+    dialog.al_teclado = teclado  # la carcasa (ui/shell.py) enruta el teclado
     cargar()
     return dialog

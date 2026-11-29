@@ -49,8 +49,6 @@ def metodo_pago_view(pagina: ft.Page, total, callback, productos=None):
     Retorna:
         ft.AlertDialog: Componente de diálogo listo para mostrarse.
     """
-    # Guardo el handler de teclado anterior para restaurarlo al cerrar
-    teclado_anterior = pagina.on_keyboard_event
     dialogo_cerrado = False
     metodo_actual = "Transferencia" # Selecciono transferencia por defecto porque es lo más común en ventas grandes
 
@@ -329,8 +327,6 @@ def metodo_pago_view(pagina: ft.Page, total, callback, productos=None):
             return
         dialogo_cerrado = True
         dialog.open = False
-        if pagina.on_keyboard_event == teclado_pagina:
-            pagina.on_keyboard_event = teclado_anterior
         pagina.update()
 
     def cancelar(e=None):
@@ -349,10 +345,6 @@ def metodo_pago_view(pagina: ft.Page, total, callback, productos=None):
             cancelar()
         elif e.key == "Enter":
             confirmar()
-
-    async def teclado_pagina(e: ft.KeyboardEvent):
-        """Wrapper del handler de teclado para la página."""
-        await teclado(e)
 
     # ---------------- DIALOG ----------------
 
@@ -405,6 +397,6 @@ def metodo_pago_view(pagina: ft.Page, total, callback, productos=None):
         actions_alignment=ft.MainAxisAlignment.END
     )
 
-    # Reemplazo el teclado de la vista actual para manejar Escape/Enter
-    pagina.on_keyboard_event = teclado_pagina
+    # El teclado del diálogo lo enruta la carcasa (ui/shell.py)
+    dialog.al_teclado = teclado
     return dialog

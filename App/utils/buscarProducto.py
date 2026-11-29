@@ -17,8 +17,8 @@ from controllers import ventasController as ventas_controller
 #   4. "edicion"    → Si eligió editar, muestra un formulario con los campos del producto.
 #   5. "cantidad"   → Se ingresa la cantidad del producto a vender.
 #
-# Este diálogo reemplaza temporalmente el handler de teclado de la vista
-# principal (vender.py) para manejar Escape, Enter y flechas.
+# La carcasa (ui/shell.py) le pasa el teclado mientras está abierto
+# (dialog.al_teclado) para manejar Escape, Enter y flechas.
 #
 # Dependencias:
 #   - models.ventasModel: funciones buscar_producto() y actualizar_producto().
@@ -61,8 +61,6 @@ def buscar_producto_view(pagina: ft.Page, agregar_producto_a_tabla, mostrar_prec
     producto_seleccionado = None
     producto_datos_editables = {}
 
-    # Guardo el teclado anterior para restaurarlo al cerrar el dialogo
-    teclado_anterior = pagina.on_keyboard_event
 
     # Evita que el dialogo se cierre mas de una vez
     dialogo_cerrado = False
@@ -708,10 +706,6 @@ def buscar_producto_view(pagina: ft.Page, agregar_producto_a_tabla, mostrar_prec
         dialogo_cerrado = True
         dialog.open = False
 
-        # Devuelvo el teclado a la vista que estaba antes
-        if pagina.on_keyboard_event == teclado_pagina:
-            pagina.on_keyboard_event = teclado_anterior
-
         pagina.update()
 
     def cancelar(e=None):
@@ -738,10 +732,6 @@ def buscar_producto_view(pagina: ft.Page, agregar_producto_a_tabla, mostrar_prec
         if fase == "resultados":
             return
 
-    async def teclado_pagina(e: ft.KeyboardEvent):
-        """Wrapper del handler de teclado para la página."""
-        await teclado(e)
-
     # -------- DIALOG --------
 
     # Dialogo que contiene busqueda, resultados y cantidad
@@ -761,8 +751,8 @@ def buscar_producto_view(pagina: ft.Page, agregar_producto_a_tabla, mostrar_prec
         on_dismiss=cancelar
     )
 
-    # Reemplazo temporalmente el teclado de vender.py
-    pagina.on_keyboard_event = teclado_pagina
+    # El teclado del diálogo lo enruta la carcasa (ui/shell.py)
+    dialog.al_teclado = teclado
 
     # Retorno el dialogo para que vender.py lo abra
     return dialog

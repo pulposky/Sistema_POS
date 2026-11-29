@@ -44,7 +44,6 @@ def buscar_proveedor_view(pagina: ft.Page, mostrar_proveedor_seleccionado):
 
     proveedor_seleccionado = None
 
-    teclado_anterior = pagina.on_keyboard_event
     dialogo_cerrado = False
     botones_proveedores = []
 
@@ -318,9 +317,6 @@ def buscar_proveedor_view(pagina: ft.Page, mostrar_proveedor_seleccionado):
         dialogo_cerrado = True
         dialog.open = False
 
-        if pagina.on_keyboard_event == teclado_pagina:
-            pagina.on_keyboard_event = teclado_anterior
-
         pagina.update()
 
     def cancelar(e=None):
@@ -351,10 +347,6 @@ def buscar_proveedor_view(pagina: ft.Page, mostrar_proveedor_seleccionado):
             elif e.key == "Enter":
                 seleccionar_proveedor()
 
-    async def teclado_pagina(e: ft.KeyboardEvent):
-        """Wrapper del handler de teclado para la página."""
-        await teclado(e)
-
     # ---------------- DIALOG ----------------
 
     dialog = ft.AlertDialog(
@@ -375,7 +367,7 @@ def buscar_proveedor_view(pagina: ft.Page, mostrar_proveedor_seleccionado):
         ),
         on_dismiss=cancelar
     )
-    # Reemplazo el teclado temporalmente para manejar flechas y Enter
-    pagina.on_keyboard_event = teclado_pagina
+    # El teclado del diálogo lo enruta la carcasa (ui/shell.py)
+    dialog.al_teclado = teclado
 
     return dialog
