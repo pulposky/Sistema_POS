@@ -16,6 +16,10 @@ retorna una fila por factura/documento.
 """
 
 from models.facturasModel import obtener_documentos, obtener_ventas_detalladas
+from controllers.actualizarDocumentosController import cargar_documento
+from controllers.ventasController import ajustes_venta_web, borrar_factura
+from controllers.comprasController import anular_compra
+from controllers.remisionController import borrar_remision
 from datetime import datetime
 
 # Controlador para consultas de documentos.
@@ -138,3 +142,41 @@ def filtrar_documentos(
         resultado.append(doc)
 
     return resultado
+
+
+def acciones_permitidas(doc):
+    """Qué botones valen para un documento de vista_documento: reimprimir, editar y anular."""
+    activa = doc["estado"] == "ACTIVA"
+    return {
+        "reimprimir": activa and doc["tipo"] == "VENTA",  # compras y remisiones nunca se reimprimían aquí
+        "editar": activa and not doc["web"],              # las ventas de pedidos web no se editan
+        "anular": activa,
+    }
+
+
+def vista_documento(tipo, numero):
+    """Documento listo para mostrar en solo lectura, o None si no existe."""
+    datos = cargar_documento(tipo, numero)
+    if not datos:
+        return None
+    cab, lineas = datos["cabecera"], datos["productos"]
+    suma = sum(float(p.get("subtotal", 0) or 0) for p in lineas)
+    envio = descuento = 0
+    if tipo == "VENTA":
+        total = float(cab.get("total", 0) or 0)  # el total guardado manda
+        envio, descuento = ajustes_venta_web(cab, suma)
+    else:
+        total = float(cab["total"]) if cab.get("total") is not None else (suma if tipo == "COMPRA" else None)
+    return {
+        "tipo": tipo, "numero": numero, "estado": cab.get("estado"),
+        "web": tipo == "VENTA" and cab.get("id_apartado") is not None,
+        "fecha": cab.get("fecha"), "tercero": (datos.get("tercero") or {}).get("nombre", "-"),
+        "usuario": cab.get("nombre_usuario", "-"), "metodo_pago": cab.get("metodo_pago"),
+        "notas": cab.get("notas") or "", "lineas": lineas, "suma": suma,
+        "total": total, "envio": envio, "descuento": descuento,
+    }
+
+
+def anular_documento(tipo, numero):
+    """Anula el documento con la misma llamada de cada módulo; True si quedó anulado."""
+    return bool({"VENTA": borrar_factura, "COMPRA": anular_compra, "REMISION": borrar_remision}[tipo](numero))

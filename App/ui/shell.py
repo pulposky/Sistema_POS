@@ -37,7 +37,6 @@ ITEMS_MENU = [
     ("vender", "Vender", ft.Icons.POINT_OF_SALE, False),
     ("pedidos_web", "Pedidos web", ft.Icons.SHOPPING_BAG, False),
     ("facturas", "Facturas", ft.Icons.RECEIPT_LONG, False),
-    ("actualizar_facturas", "Actualizar facturas", ft.Icons.EDIT_NOTE, True),
     ("inventario", "Inventario", ft.Icons.INVENTORY_2, False),
     ("compras", "Compras", ft.Icons.SHOPPING_CART, False),
     ("remisiones", "Remisiones", ft.Icons.LOCAL_SHIPPING, False),
