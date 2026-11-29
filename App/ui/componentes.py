@@ -8,11 +8,16 @@ from utils.confirmacion import confirmar_view
 _COLORES_AVISO = {"exito": COLOR_COBRAR, "error": COLOR_BORRAR, "info": None}
 
 
-def aviso(pagina: ft.Page, texto: str, tipo: str = "info") -> None:
-    """Muestra un SnackBar; tipo: "exito", "error" o "info"."""
+def aviso(pagina: ft.Page, texto: str, tipo: str = "info",
+          accion: tuple[str, Callable[[], None]] | None = None) -> None:
+    """Muestra un SnackBar; tipo: "exito", "error" o "info"; accion: (texto del botón, al tocar)."""
     if tipo not in _COLORES_AVISO:
         raise ValueError(f"tipo de aviso desconocido: {tipo}")
     snack = ft.SnackBar(content=ft.Text(texto), bgcolor=_COLORES_AVISO[tipo], duration=3500)
+    if accion:
+        etiqueta, al_tocar = accion
+        snack.action = ft.SnackBarAction(label=etiqueta, on_click=lambda e: al_tocar())
+        snack.duration = 10000  # tiempo para alcanzar el botón
     pagina.overlay.append(snack)
     snack.open = True
     pagina.update()

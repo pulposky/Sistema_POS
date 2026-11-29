@@ -29,7 +29,7 @@ from controllers import ventasController as ventas_controller
 # =========================================================
 # VISTA PARA BUSCAR Y SELECCIONAR PRODUCTOS
 # =========================================================
-def buscar_producto_view(pagina: ft.Page, agregar_producto_a_tabla, mostrar_precio=True):
+def buscar_producto_view(pagina: ft.Page, agregar_producto_a_tabla, mostrar_precio=True, texto_inicial=""):
     """
     Crea el diálogo de búsqueda de productos.
 
@@ -753,6 +753,11 @@ def buscar_producto_view(pagina: ft.Page, agregar_producto_a_tabla, mostrar_prec
 
     # El teclado del diálogo lo enruta la carcasa (ui/shell.py)
     dialog.al_teclado = teclado
+
+    # Vender abre el diálogo con lo escrito en su buscador: ya sale con los resultados
+    if texto_inicial:
+        campo_busqueda.value = texto_inicial
+        actualizar_resultados()
 
     # Retorno el dialogo para que vender.py lo abra
     return dialog

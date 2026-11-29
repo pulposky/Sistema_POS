@@ -33,6 +33,18 @@ assert vc.imprimir_o_ofrecer_pdf(5, usuario) == (True, None)
 vc.cargar_factura = lambda id_venta: None
 assert vc.imprimir_o_ofrecer_pdf(99, usuario) == (False, None)
 
+# Cobro completo: imprime con los datos en memoria y archiva el PDF; sin impresora ofrece el PDF
+pago = {"metodo_pago": "Efectivo", "dinero_recibido": 10000, "cambio": 0}
+vc.guardar_factura = lambda datos, productos: 7
+vc.imprimir_factura_datos = lambda **kw: kw["productos"] == lineas
+r = vc.confirmar_factura(pago, lineas, None, usuario)
+assert r["id_factura"] == 7 and r["impreso"] is True and os.path.isfile(r["ruta_pdf"]), r
+vc.imprimir_factura_datos = lambda **_: False
+r = vc.confirmar_factura(pago, lineas, None, usuario)
+assert r["impreso"] is False and os.path.isfile(r["ruta_pdf"]), r
+vc.guardar_factura = lambda datos, productos: None
+assert vc.confirmar_factura(pago, lineas, None, usuario) is None
+
 # Código exacto agrega directo; si no, se muestra la lista
 p1 = {"id_producto": 1, "codigo": "770123", "nombre": "Abono"}
 p2 = {"id_producto": 2, "codigo": "7701234", "nombre": "Abono grande"}
