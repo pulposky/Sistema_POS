@@ -150,7 +150,7 @@ def acciones_permitidas(doc):
     return {
         "reimprimir": activa and doc["tipo"] == "VENTA",  # compras y remisiones nunca se reimprimían aquí
         "editar": activa and not doc["web"],              # las ventas de pedidos web no se editan
-        "anular": activa,
+        "anular": activa and not doc["web"],              # el pedido ya se entregó en la tienda
     }
 
 

@@ -193,14 +193,14 @@ def facturas(contexto: Contexto) -> Seccion:
         editar.disabled = not permitido["editar"]
         reimprimir.visible = tipo == "VENTA"
         reimprimir.disabled = not permitido["reimprimir"]
-        anular.disabled = not permitido["anular"]
+        anular.disabled = doc["estado"] != "ACTIVA"  # en ventas web queda activo para explicar el porqué
 
         etiqueta = {"VENTA": "Venta", "COMPRA": "Compra", "REMISION": "Remisión"}[tipo]
         avisos = []
         if doc["estado"] != "ACTIVA":
             avisos.append(ft.Text("DOCUMENTO ANULADO", color=ft.Colors.RED, weight="bold"))
         if doc["web"]:
-            avisos.append(ft.Text("Venta de pedido web: no se puede editar.", italic=True))
+            avisos.append(ft.Text("Venta de pedido web: no se edita ni se anula desde el POS.", italic=True))
         datos = [f"Fecha: {_texto_fecha(doc['fecha'])}", f"Cliente/Proveedor: {doc['tercero']}",
                  f"Usuario: {doc['usuario']}"]
         if doc["metodo_pago"]:
@@ -223,7 +223,7 @@ def facturas(contexto: Contexto) -> Seccion:
     def reimprimir_doc():
         doc = estado["doc"]
         try:
-            impreso, ruta = ventas_controller.imprimir_o_ofrecer_pdf(doc["numero"], usuario)
+            impreso, ruta = ventas_controller.imprimir_o_ofrecer_pdf(doc["numero"], usuario, es_copia=True)
         except Exception as err:
             print(f"Error al reimprimir {doc['numero']}: {err}")
             impreso, ruta = False, None
@@ -236,6 +236,9 @@ def facturas(contexto: Contexto) -> Seccion:
 
     def pedir_anulacion():
         doc = estado["doc"]
+        if not acciones_permitidas(doc)["anular"]:
+            aviso(pagina, "Las ventas de pedidos web no se anulan desde el POS.", "error")
+            return
 
         def responder(si):
             if not si:

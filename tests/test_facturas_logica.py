@@ -27,7 +27,7 @@ assert fc.vista_documento("REMISION", 3)["total"] is None
 assert fc.vista_documento("COMPRA", 3)["total"] == 12000
 
 assert fc.acciones_permitidas(normal) == {"reimprimir": True, "editar": True, "anular": True}
-assert fc.acciones_permitidas(web) == {"reimprimir": True, "editar": False, "anular": True}
+assert fc.acciones_permitidas(web) == {"reimprimir": True, "editar": False, "anular": False}
 assert fc.acciones_permitidas(fc.vista_documento("COMPRA", 3))["reimprimir"] is False
 assert not any(fc.acciones_permitidas(dict(normal, estado="ANULADA")).values())
 

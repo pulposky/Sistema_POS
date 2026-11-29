@@ -670,9 +670,9 @@ def producto_por_codigo_exacto(texto, encontrados):
     return exactos[0] if len(exactos) == 1 else None
 
 
-def _ticket_de_venta_guardada(id_venta):
+def _ticket_de_venta_guardada(id_venta, datos=None):
     """Datos del ticket leídos de la BD, para una venta ya guardada."""
-    datos = cargar_factura(id_venta)
+    datos = datos or cargar_factura(id_venta)
     if not datos:
         return None
     factura = datos["factura"]
@@ -692,22 +692,31 @@ def _ticket_de_venta_guardada(id_venta):
     )
 
 
-def imprimir_o_ofrecer_pdf(id_venta, usuario, ticket=None):
+def imprimir_o_ofrecer_pdf(id_venta, usuario, ticket=None, es_copia=False):
     """
     Intenta imprimir el ticket; si no se puede, genera el PDF sin abrirlo.
 
     ticket: datos de la venta recién hecha (los de imprimir_factura_datos);
-    sin él se leen de la BD. Devuelve (True, None) o (False, ruta_pdf).
+    sin él se leen de la BD. es_copia: reimpresión; sale marcada como COPIA, con la
+    fecha y el usuario originales de la factura. Devuelve (True, None) o (False, ruta_pdf).
     """
+    extra = {}
+    if es_copia and not ticket:
+        datos = cargar_factura(id_venta)
+        if datos:
+            usuario = datos["usuario_factura"]
+            extra = dict(es_copia=True, fecha_actual=datos["factura"].get("fecha"))
+            ticket = _ticket_de_venta_guardada(id_venta, datos)
     ticket = ticket or _ticket_de_venta_guardada(id_venta)
     if not ticket:
         return False, None
     try:
-        if imprimir_factura_datos(id_factura=id_venta, usuario=usuario, **ticket):
+        if imprimir_factura_datos(id_factura=id_venta, usuario=usuario, **ticket, **extra):
             return True, None
     except Exception as err:
         # La venta ya está guardada: un fallo al imprimir nunca debe dejarla cobrable otra vez
         print(f"Error al imprimir el ticket {id_venta}: {err}")
+    # shortcut: el PDF no lleva sello COPIA ni la fecha original, generar_factura_pdf no los admite
     return False, generar_factura_pdf(id_factura=id_venta, usuario=usuario, abrir=False, **ticket)
 
 

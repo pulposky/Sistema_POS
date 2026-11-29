@@ -36,6 +36,18 @@ assert impreso is False and ruta and os.path.isfile(ruta), ruta
 vc.imprimir_factura_datos = lambda **_: True
 assert vc.imprimir_o_ofrecer_pdf(5, usuario) == (True, None)
 
+# Reimpresión: marcada como copia, con el usuario y la fecha originales; el cobro normal no
+vistos = []
+vc.imprimir_factura_datos = lambda **kw: vistos.append(kw) or True
+vc.imprimir_o_ofrecer_pdf(5, {"nombre": "Otro"}, es_copia=True)
+assert vistos[-1]["es_copia"] is True and vistos[-1]["usuario"] == {"nombre": "Caja"}, vistos[-1]
+assert vistos[-1]["fecha_actual"] == "2026-11-29 10:00:00"
+vc.imprimir_o_ofrecer_pdf(5, usuario)
+assert "es_copia" not in vistos[-1] and vistos[-1]["usuario"] is usuario
+vc.imprimir_factura_datos = lambda **_: False  # sin impresora la copia también ofrece el PDF
+assert vc.imprimir_o_ofrecer_pdf(5, usuario, es_copia=True)[1]
+vc.imprimir_factura_datos = lambda **_: True
+
 # Venta que no existe: nada que imprimir
 vc.cargar_factura = lambda id_venta: None
 assert vc.imprimir_o_ofrecer_pdf(99, usuario) == (False, None)
