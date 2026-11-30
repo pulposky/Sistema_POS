@@ -17,7 +17,7 @@ Las comparaciones son con el Marketplace (Node/Express), que tiene la misma idea
 | `database/bd.py` | La conexión a MySQL (lee `.env`) | `config/db.js` |
 | `tests/` (en la raíz) | Pruebas automáticas con `assert` | Tus tests, si los tienes |
 
-Regla de oro: **una pantalla nunca habla directo con la base**. Pasa por el controller y este por el model, igual que en Express.
+Regla de oro: **una pantalla casi nunca habla directo con la base**. Pasa por el controller y este por el model, igual que en Express. Excepciones: `vender.py` (busca productos), `shell.py` (cuenta pedidos por entregar) y `login.py` (inicia sesión) importan un model directamente.
 
 ## La ventana (`ui/`)
 
@@ -31,7 +31,7 @@ Regla de oro: **una pantalla nunca habla directo con la base**. Pasa por el cont
 |---|---|---|
 | Vender | `vender.py` | `ventasController`, `esperaController` |
 | Pedidos web | `pedidosWeb.py` | `ventasController.entregar_pedido_web` |
-| Facturas (consultar, editar, anular, reimprimir) | `facturas.py` | `facturasController`, `actualizarDocumentosModel` |
+| Facturas (consultar, editar, anular, reimprimir) | `facturas.py` | `facturasController`, `actualizarDocumentosController`, `actualizarDocumentosModel` |
 | Inventario | `inventario.py` | `inventarioModel`, `utils/InformeExcel.py` |
 | Compras | `comprar.py` | `comprasController` |
 | Remisiones | `remision.py` | `remisionController` |
@@ -46,7 +46,7 @@ Son las partes que hay que tocar con más cuidado:
 
 1. **Una venta.** `vender.py` → `ventasController.confirmar_factura` → `ventasModel.guardar_factura`. Guarda la venta y descuenta el stock en una sola transacción; si no alcanza el stock, no se guarda nada. Después imprime el ticket o, si no hay impresora, ofrece el PDF. Una venta guardada **siempre** se cierra, aunque falle la impresión, para que no se pueda cobrar dos veces.
 2. **Una compra.** `comprasModel.guardar_compra`: guarda la compra y **sube** el stock.
-3. **Una remisión.** `remisionesModel.guardar_remision`.
+3. **Una remisión.** `remisionesModel.guardar_remision`: descuenta stock sin revisar si alcanza, así que el stock puede quedar negativo (igual que antes).
 4. **Un pedido web.** `ventasController.entregar_pedido_web` → `ventasModel.entregar_pedido`. El pedido ya lo cobró la tienda y la tienda ya descontó el stock: el POS solo lo marca entregado y crea la venta con envío y cupón. **No vuelve a descontar stock.**
 5. **Anular.** `borrar_factura`, `anular_compra`, `borrar_remision`: marcan el documento como ANULADA y **no devuelven el stock**. Las ventas de pedidos web no se pueden anular ni editar desde el POS.
 
