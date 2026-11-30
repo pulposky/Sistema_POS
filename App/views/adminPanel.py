@@ -53,8 +53,10 @@ def admin_panel_view(contexto: Contexto) -> Seccion:
     admin = contexto.admin or contexto.usuario
 
     # FilePicker: necesario para elegir dónde guardar el respaldo .sql
-    selector_archivos = ft.FilePicker()
-    pagina.services.append(selector_archivos)
+    selector_archivos = next((s for s in pagina.services if isinstance(s, ft.FilePicker)), None)
+    if selector_archivos is None:  # uno solo por página, no uno por cada login
+        selector_archivos = ft.FilePicker()
+        pagina.services.append(selector_archivos)
 
     # Sección actualmente visible (se usa para F5 y para resaltar el botón)
     seccion_actual = {"valor": "indicadores"}

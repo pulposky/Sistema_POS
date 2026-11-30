@@ -131,12 +131,6 @@ class Shell:
         if self._activa.al_mostrar:
             self._activa.al_mostrar()
 
-    def obtener(self, clave) -> Seccion:
-        """La sección ya construida de esa clave (la construye si aún no existe)."""
-        if clave not in self._secciones:
-            self._secciones[clave] = self._fabricas[clave](self._ctx)
-        return self._secciones[clave]
-
     def poner_contador(self, clave, n: int | None):
         self._contadores[clave] = n
         if self.usuario:

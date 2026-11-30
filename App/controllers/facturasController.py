@@ -21,6 +21,7 @@ from controllers.ventasController import ajustes_venta_web, borrar_factura
 from controllers.comprasController import anular_compra
 from controllers.remisionController import borrar_remision
 from datetime import datetime
+from utils.roles import es_administrador
 
 # Controlador para consultas de documentos.
 # Aplica filtros y organiza la información mostrada en la vista de facturas.
@@ -152,6 +153,11 @@ def acciones_permitidas(doc):
         "editar": activa and not doc["web"],              # las ventas de pedidos web no se editan
         "anular": activa and not doc["web"],              # el pedido ya se entregó en la tienda
     }
+
+
+def anular_requiere_admin(rol):
+    """El facturador necesita la clave de un administrador para anular (como para editar)."""
+    return not es_administrador(rol)
 
 
 def vista_documento(tipo, numero):

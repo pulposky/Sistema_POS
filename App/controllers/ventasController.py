@@ -17,8 +17,7 @@ Flujo típico de una venta:
 2. Puede modificar cantidades y descuentos (actualizar_cantidad_producto,
    actualizar_descuento_producto).
 3. Al confirmar, se llama a confirmar_factura que guarda en BD y genera el PDF.
-4. La factura puede consultarse después con cargar_factura o imprimirse con
-   imprimir_factura_consultada.
+4. La factura puede consultarse después con cargar_factura.
 """
 
 from datetime import datetime
@@ -841,53 +840,6 @@ def cargar_factura(id_venta):
     }
 
 
-def imprimir_factura_consultada(id_venta, usuario):
-    """
-    Reimprime una factura que ya fue guardada previamente.
-
-    Carga la factura desde la BD con cargar_factura y luego llama a
-    imprimir_factura_datos para generar la impresión física o vista previa.
-
-    Se marca como 'es_copia=True' para que el documento impreso indique
-    que es una copia, no el original.
-
-    Args:
-        id_venta (int): ID de la factura a imprimir.
-        usuario (dict): Datos del usuario actual (para el encabezado del documento).
-
-    Returns:
-        bool|None: True si la impresión fue exitosa, None si falló.
-    """
-    datos = cargar_factura(id_venta)
-    if not datos:
-        return None
-
-    factura = datos["factura"]
-    envio, descuento = ajustes_venta_web(
-        factura, sum(float(p.get("subtotal", 0) or 0) for p in datos["productos"])
-    )
-
-    if imprimir_factura_datos(
-        id_factura=id_venta,
-        cliente=datos["cliente"],
-        usuario=datos["usuario_factura"],
-        productos=datos["productos"],
-        total=factura.get("total", 0),
-        metodo_pago=factura.get("metodo_pago", ""),
-        dinero_recibido=factura.get("dinero_recibido", 0),
-        cambio=factura.get("cambio", 0),
-        titulo_documento="FACTURA DE VENTA",
-        mostrar_precios=True,
-        fecha_actual=factura.get("fecha"),
-        es_copia=True,
-        notas_empresa=factura.get("notas_empresa") or None,
-        envio=envio,
-        descuento=descuento,
-    ):
-        return True
-    return None
-
-
 # ---------------------------------------------------
 # Envío y cupón de una venta de pedido web (para reimprimir)
 # ---------------------------------------------------
@@ -905,22 +857,6 @@ def ajustes_venta_web(factura, suma_lineas):
             return envio, min(suma_lineas, descuento)
     diferencia = round(total - suma_lineas, 2)
     return (diferencia, 0) if diferencia > 0 else (0, -diferencia if diferencia < 0 else 0)
-
-
-# ---------------------------------------------------
-# Retorna todas las facturas registradas
-# ---------------------------------------------------
-def listar_facturas():
-    """
-    Obtiene la lista de todas las facturas de venta registradas en la BD.
-
-    Se usa en la pantalla de consulta de facturas (tecla F5) para llenar
-    la tabla con el historial de ventas.
-
-    Returns:
-        list[dict]: Lista de facturas con sus datos de cabecera.
-    """
-    return obtener_todas_facturas()
 
 
 # ---------------------------------------------------

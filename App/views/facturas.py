@@ -16,7 +16,7 @@ import flet as ft
 from controllers import ventasController as ventas_controller
 from controllers.actualizarDocumentosController import actualizar_documento, cargar_documento
 from controllers.facturasController import (
-    acciones_permitidas, anular_documento, filtrar_documentos, listar_documentos, vista_documento,
+    acciones_permitidas, anular_documento, anular_requiere_admin, filtrar_documentos, listar_documentos, vista_documento,
 )
 from ui.componentes import aviso, aviso_pdf, boton_accion, confirmar
 from ui.shell import Seccion, Contexto
@@ -252,7 +252,13 @@ def facturas(contexto: Contexto) -> Seccion:
                   "exito" if ok else "error")
             abrir(doc["tipo"], doc["numero"])
 
-        confirmar(pagina, f"¿Anular el documento #{doc['numero']}?", responder)
+        def preguntar():
+            confirmar(pagina, f"¿Anular el documento #{doc['numero']}?", responder)
+
+        if contexto.admin or not anular_requiere_admin(usuario.get("rol")):
+            preguntar()
+        else:  # facturador: clave de administrador antes de confirmar
+            contexto.pedir_admin(lambda _a: preguntar())
 
     def pedir_edicion():
         doc = estado["doc"]
@@ -425,6 +431,10 @@ def facturas(contexto: Contexto) -> Seccion:
             return False
         return True
 
+    def al_entrar():
+        if estado["vista"] != "edicion":  # no perder una edición sin guardar
+            cargar()
+
     area.content = lista
     # La lista se recarga cada vez que se entra a la sección (ya montada)
-    return Seccion(contenido=area, al_teclado=teclado, al_mostrar=cargar)
+    return Seccion(contenido=area, al_teclado=teclado, al_mostrar=al_entrar)

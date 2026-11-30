@@ -41,3 +41,7 @@ fc.borrar_remision = lambda n: llamadas.append(("r", n)) or True
 assert fc.anular_documento("VENTA", 1) and not fc.anular_documento("COMPRA", 2) and fc.anular_documento("REMISION", 3)
 assert llamadas == [("v", 1), ("c", 2), ("r", 3)]
 print("OK")
+
+# Anular: el facturador necesita clave de admin; el admin va directo
+assert fc.anular_requiere_admin("Facturador") and not fc.anular_requiere_admin("Admin")
+assert not fc.acciones_permitidas(web)["anular"]  # web bloqueado para todos los roles
