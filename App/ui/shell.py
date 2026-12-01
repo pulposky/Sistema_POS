@@ -10,6 +10,7 @@ import flet as ft
 from models.ventasModel import contar_pedidos_por_entregar
 from ui.componentes import aviso, confirmar
 from ui.tema import crear_tema
+from utils.marca import logo_ui
 from utils.roles import es_administrador, es_facturador
 
 
@@ -207,7 +208,7 @@ class Shell:
         self.pagina.horizontal_alignment = ft.CrossAxisAlignment.START
         self.pagina.vertical_alignment = ft.MainAxisAlignment.START
         self._rail = ft.NavigationRail(on_change=self._al_elegir, label_type=ft.NavigationRailLabelType.ALL,
-                                       leading=ft.Image(src="Logo_sena.png", width=72))
+                                       leading=ft.Image(src=logo_ui(), width=72))
         self._titulo = ft.Text(size=18, weight=ft.FontWeight.BOLD)
         self._area = ft.Container(expand=True)
         self.pagina.clean()

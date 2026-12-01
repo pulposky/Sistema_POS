@@ -3,6 +3,8 @@ import os
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'App'))
+from models import configModel
+configModel._cache = dict(configModel.DEFECTOS)  # sin tocar la base real
 from utils.generarFactura import _crear_texto_ticket
 
 base = dict(
@@ -17,6 +19,9 @@ base = dict(
 con = _crear_texto_ticket(**base, envio=6000, descuento=3500)
 assert "Descuento:" in con and "$3,500" in con.split("Descuento:")[1].split("\n")[0]
 assert "Envío:" in con and "$6,000" in con.split("Envío:")[1].split("\n")[0]
+
+# El encabezado sale de la configuración del negocio, no del SENA
+assert "Mi Negocio" in con and "SENA" not in con.upper().replace("SENAEMPRESA", "")
 
 sin = _crear_texto_ticket(**base)
 assert "Envío" not in sin

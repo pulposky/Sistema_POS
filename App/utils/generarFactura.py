@@ -3,9 +3,11 @@ import sys
 import textwrap
 # Utilidad para generar PDFs y tickets de facturas, compras y remisiones.
 from datetime import datetime
+from xml.sax.saxutils import escape
 
 import win32print
 
+from utils.marca import datos_negocio
 from reportlab.lib import colors
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.lib.units import mm
@@ -52,7 +54,7 @@ def _ruta_recurso(ruta_relativa):
     primero dentro de la carpeta App/ y luego en la raíz del proyecto.
 
     Parámetros:
-        ruta_relativa (str): Ruta relativa al recurso (ej. "assets/Logo_sena.png").
+        ruta_relativa (str): Ruta relativa al recurso (ej. "assets/logo_generico.png").
 
     Retorna:
         str: Ruta absoluta si se encontró, o la ruta original como fallback.
@@ -326,15 +328,19 @@ def _crear_texto_ticket(
     Retorna:
         str: Texto completo del ticket con saltos de línea \r\n.
     """
+    negocio = datos_negocio()
     lineas = [
         _centrar_ticket(titulo_documento),
     ]
     if es_copia:
         lineas.append(_centrar_ticket("COPIA"))
     lineas.extend([
-        _centrar_ticket("Sistema POS - SENAEMPRESA"),
-        LINEA_TERMICA,
+        _centrar_ticket(negocio["nombre"]),
     ])
+    for dato in (negocio["nit"] and f"NIT {negocio['nit']}", negocio["direccion"], negocio["telefono"]):
+        if dato:
+            lineas.extend(_centrar_ticket(l) for l in _envolver(dato))
+    lineas.append(LINEA_TERMICA)
 
     # --- Encabezado: datos del documento ---
     lineas.extend(_campo_ticket(etiqueta_documento, f"{id_factura:04d}"))
@@ -589,7 +595,7 @@ def generar_factura_pdf(
     dinero_recibido,
     cambio,
     abrir=True,
-    logo_path="assets/Logo_sena.png",
+    logo_path=None,
     efectivo=None,
     transferencia=None,
     titulo_documento="FACTURA DE VENTA",
@@ -691,7 +697,8 @@ def generar_factura_pdf(
         # ---------------- ENCABEZADO DEL PDF ----------------
 
         # Logo pequeño centrado en la parte superior
-        logo_resuelto = _ruta_recurso(logo_path)
+        negocio = datos_negocio()
+        logo_resuelto = _ruta_recurso(logo_path or negocio["logo"])
         if os.path.exists(logo_resuelto):
             try:
                 elementos.append(Image(logo_resuelto, width=18 * mm, height=18 * mm, hAlign="CENTER"))
@@ -701,7 +708,10 @@ def generar_factura_pdf(
 
         # Título del documento y nombre del sistema
         elementos.append(Paragraph(titulo_documento, estilo_titulo))
-        elementos.append(Paragraph("Sistema POS - SENAEMPRESA", estilo_centro))
+        elementos.append(Paragraph(escape(negocio["nombre"]), estilo_centro))
+        detalle = " · ".join(d for d in (negocio["nit"] and f"NIT {negocio['nit']}", negocio["direccion"], negocio["telefono"]) if d)
+        if detalle:
+            elementos.append(Paragraph(escape(detalle), estilo_centro))
         elementos.append(Paragraph(LINEA_TICKET, estilo_centro))
 
         fecha_actual = datetime.now().strftime("%d/%m/%Y %I:%M %p")

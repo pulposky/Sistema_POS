@@ -5,6 +5,8 @@ import sys
 from types import SimpleNamespace
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'App'))
+from models import configModel
+configModel._cache = dict(configModel.DEFECTOS)  # sin tocar la base real
 import flet as ft
 from ui.shell import Seccion, Shell, items_visibles
 

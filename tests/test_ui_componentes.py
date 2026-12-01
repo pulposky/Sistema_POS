@@ -3,6 +3,8 @@ import os
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'App'))
+from models import configModel
+configModel._cache = dict(configModel.DEFECTOS)  # sin tocar la base real
 import flet as ft
 from ui.tema import crear_tema
 from ui.componentes import aviso, aviso_pdf, boton_accion
@@ -30,7 +32,7 @@ class PaginaFalsa:
 
 
 tema = crear_tema()
-assert isinstance(tema, ft.Theme) and tema.color_scheme_seed == "#39A900"
+assert isinstance(tema, ft.Theme) and tema.color_scheme_seed == "#1E5AA8"
 assert tema.surfaces == ft.ThemeSurfaces.TONAL
 
 boton = boton_accion("Cobrar", ft.Icons.PAYMENTS, lambda e: None, "F2", "cobrar")

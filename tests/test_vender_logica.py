@@ -5,6 +5,8 @@ import sys
 import tempfile
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'App'))
+from models import configModel
+configModel._cache = dict(configModel.DEFECTOS)  # sin tocar la base real
 import utils.generarFactura as gf
 from controllers import ventasController as vc
 

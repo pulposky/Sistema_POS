@@ -1,5 +1,5 @@
 """
-Módulo principal del sistema POS (Punto de Venta) del SENA.
+Módulo principal del sistema POS (Punto de Venta).
 
 Este archivo es el punto de entrada de la aplicación Flet.
 Se encarga de:
@@ -21,6 +21,7 @@ from routers.navegacion import registrar_secciones
 from database import migrar
 from database.bd import conectar
 from ui.shell import Shell
+from utils.marca import titulo_ventana
 
 
 def probar_conexion():
@@ -68,10 +69,10 @@ def main(pagina: ft.Page):
         return
 
     # Configuración general
-    pagina.title = "SENA"
+    pagina.title = titulo_ventana()
 
     pagina.theme_mode = ft.ThemeMode.LIGHT
-    pagina.window.icon = "Logo_sena.ico"
+    pagina.window.icon = "logo_generico.ico"
 
     # La carcasa pone el tema, maximiza y lleva el teclado central
     shell = Shell(pagina)

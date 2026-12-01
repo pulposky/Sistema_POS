@@ -6,10 +6,10 @@ COLOR_PENDIENTE = "#FFA000"  # ámbar: cosas por atender
 
 
 def crear_tema() -> ft.Theme:
-    """Tema de la app: semilla verde SENA y esquinas medianas."""
+    """Tema de la app: semilla azul y esquinas medianas."""
     forma = ft.RoundedRectangleBorder(radius=8)
     return ft.Theme(
-        color_scheme_seed="#39A900",
+        color_scheme_seed="#1E5AA8",
         surfaces=ft.ThemeSurfaces.TONAL,  # conserva el aspecto anterior
         button_theme=ft.ButtonTheme(style=ft.ButtonStyle(shape=forma)),
         card_theme=ft.CardTheme(shape=forma),

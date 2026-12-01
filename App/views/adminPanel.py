@@ -5,12 +5,13 @@ Es el módulo exclusivo del administrador para administrar la aplicación.
 Se abre desde la pantalla de bienvenida mediante el botón "Administración",
 que solicita la contraseña de un administrador antes de mostrar el panel.
 
-El panel tiene 4 secciones:
+El panel tiene 5 secciones:
   - 📊 Indicadores: ventas/compras del día, productos, stock bajo,
     clientes, proveedores, usuarios y últimas ventas.
   - 👥 Usuarios: crear, editar (nombre/login/rol), cambiar contraseña y
     eliminar usuarios del sistema.
   - 📦 Productos: catálogo completo con búsqueda, alta, edición y baja.
+  - 🏪 Negocio: nombre, NIT, dirección, teléfono y logo (ticket y PDF).
   - 💾 Respaldo: genera un archivo .sql de la base de datos con mysqldump.
 
 Atajos de teclado:
@@ -21,9 +22,14 @@ Atajos de teclado:
 import flet as ft
 from datetime import datetime
 
+import os
+import shutil
+
 from controllers import adminController
+from models import configModel
 from database.bd import DB_HOST, DB_NAME, DB_PORT, DB_USER
 from utils.confirmacion import confirmar_view
+from utils.marca import CARPETA_APP, logo_ui, titulo_ventana
 from utils.notificaciones import mostrar_notificacion
 from ui.shell import Seccion, Contexto
 
@@ -663,6 +669,7 @@ def admin_panel_view(contexto: Contexto) -> Seccion:
             "indicadores": contenedor_indicadores,
             "usuarios": contenedor_usuarios,
             "productos": contenedor_productos,
+            "negocio": contenedor_negocio,
             "respaldo": contenedor_respaldo,
         }
         for clave, contenedor in contenedores.items():
@@ -830,6 +837,68 @@ def admin_panel_view(contexto: Contexto) -> Seccion:
         ),
     )
 
+    # -------- Negocio --------
+    cfg = configModel.todas()
+    campo_nombre_negocio = ft.TextField(label="Nombre del negocio", width=400, value=cfg["nombre_negocio"])
+    campo_nit = ft.TextField(label="NIT", width=400, value=cfg["nit"])
+    campo_direccion = ft.TextField(label="Dirección", width=400, value=cfg["direccion"])
+    campo_telefono = ft.TextField(label="Teléfono", width=400, value=cfg["telefono"])
+    logo_nuevo = {"ruta": None}  # logo elegido, se copia al guardar
+    vista_logo = ft.Image(src=logo_ui(), width=96, height=96)
+
+    async def elegir_logo(e):
+        archivos = await selector_archivos.pick_files(
+            dialog_title="Elegir logo", file_type=ft.FilePickerFileType.IMAGE
+        )
+        if archivos:
+            logo_nuevo["ruta"] = archivos[0].path
+            vista_logo.src = archivos[0].path
+            pagina.update()
+
+    def guardar_negocio(e=None):
+        nombre = campo_nombre_negocio.value.strip()
+        if not nombre:
+            mostrar_notificacion(pagina, "El nombre del negocio es obligatorio.", error=True)
+            return
+        valores = {
+            "nombre_negocio": nombre,
+            "nit": campo_nit.value.strip(),
+            "direccion": campo_direccion.value.strip(),
+            "telefono": campo_telefono.value.strip(),
+        }
+        try:
+            if logo_nuevo["ruta"]:
+                shutil.copyfile(logo_nuevo["ruta"], os.path.join(CARPETA_APP, "assets", "logo_negocio.png"))
+                valores["logo"] = "assets/logo_negocio.png"
+                logo_nuevo["ruta"] = None
+            configModel.guardar(valores)
+        except Exception as error:
+            print(f"Error al guardar el negocio: {error}")
+            mostrar_notificacion(pagina, "No se pudo guardar los datos del negocio.", error=True)
+            return
+        pagina.title = titulo_ventana()
+        vista_logo.src = logo_ui()
+        pagina.update()
+        mostrar_notificacion(pagina, "Datos del negocio guardados.")
+
+    contenedor_negocio = ft.Container(
+        expand=True,
+        visible=False,
+        content=ft.Column(
+            [
+                ft.Text("Datos del negocio", size=17, weight="bold"),
+                ft.Divider(),
+                campo_nombre_negocio, campo_nit, campo_direccion, campo_telefono,
+                ft.Row([vista_logo, ft.Button("Elegir logo", icon=ft.Icons.IMAGE, on_click=elegir_logo)], spacing=15),
+                ft.Button("Guardar", icon=ft.Icons.SAVE, bgcolor=ft.Colors.GREEN, color=ft.Colors.WHITE,
+                          width=200, height=44, on_click=guardar_negocio),
+            ],
+            expand=True,
+            spacing=12,
+            scroll=ft.ScrollMode.AUTO,
+        ),
+    )
+
     # -------- Respaldo --------
     btn_generar_respaldo = ft.Button(
         "💾 Generar respaldo (.sql)",
@@ -897,6 +966,7 @@ def admin_panel_view(contexto: Contexto) -> Seccion:
         "indicadores": crear_boton_seccion("indicadores", "📊 Indicadores", ft.Icons.DASHBOARD),
         "usuarios": crear_boton_seccion("usuarios", "👥 Usuarios", ft.Icons.PEOPLE_ALT),
         "productos": crear_boton_seccion("productos", "📦 Productos", ft.Icons.INVENTORY_2),
+        "negocio": crear_boton_seccion("negocio", "🏪 Negocio", ft.Icons.STORE),
         "respaldo": crear_boton_seccion("respaldo", "💾 Respaldo", ft.Icons.SAVE_ALT),
     }
 
@@ -934,6 +1004,7 @@ def admin_panel_view(contexto: Contexto) -> Seccion:
                             contenedor_indicadores,
                             contenedor_usuarios,
                             contenedor_productos,
+                            contenedor_negocio,
                             contenedor_respaldo,
                         ],
                         expand=True,

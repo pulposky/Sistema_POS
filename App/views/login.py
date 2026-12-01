@@ -14,6 +14,7 @@ Navegación:
 import flet as ft
 from models.loginModel import iniciar_sesion
 from ui.shell import Seccion
+from utils.marca import logo_ui
 # =========================================================
 # LOGIN
 # =========================================================
@@ -73,9 +74,9 @@ def login_view(pagina: ft.Page, al_entrar) -> Seccion:
         can_reveal_password=True
     )
 
-    # Logo del SENA
+    # Logo del negocio
     logo = ft.Image(
-        src="Logo_sena.png", 
+        src=logo_ui(),
         width=200,
         height=100
     )
@@ -100,7 +101,7 @@ def login_view(pagina: ft.Page, al_entrar) -> Seccion:
         ft.Container(
             content=ft.Column(
                 [
-                    logo,                                      # Logo del SENA arriba
+                    logo,                                      # Logo arriba
                     ft.Text("Sistema de Punto de Venta", size=22, weight="bold"),  # Título
                     ft.Text("Inicio de sesión"),               # Subtítulo
                     usuario,                                    # Campo de usuario
