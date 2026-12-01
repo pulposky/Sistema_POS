@@ -7,6 +7,8 @@ def registrar(id_usuario, accion: str, detalle: str = "", id_autoriza=None, moti
     """Anota una acción; nunca lanza (la bitácora no puede romper lo que ya se guardó)."""
     try:
         conexion = conectar()
+        if conexion is None:
+            raise ConnectionError("sin conexión a la base de datos")
         try:
             cursor = conexion.cursor()
             cursor.execute(

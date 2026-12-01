@@ -276,4 +276,29 @@ recibido.clear()
 shell_con({"rol": "facturador"}, lambda cb: None).exigir("descuentos", lambda a, m: recibido.append((a, m)))
 assert recibido == []
 
+# test_pedir_admin_bloqueado_muestra_aviso
+from datetime import datetime, timedelta
+bloq = Shell(PaginaFalsa())
+bloq.usuario = {"rol": "facturador"}
+bloq._visibles = items_visibles(bloq.usuario)
+bloq._clave_bloqueada_hasta = datetime.now() + timedelta(minutes=3)
+bloq._pintar = lambda: None
+bloq.pedir_admin(lambda a: (_ for _ in ()).throw(AssertionError("no debía autorizar")))
+snacks = [c for c in bloq.pagina.overlay if isinstance(c, ft.SnackBar)]
+assert len(snacks) == 1 and "Demasiados intentos" in snacks[0].content.value
+assert not any(isinstance(c, ft.AlertDialog) for c in bloq.pagina.overlay)
+
+# test_exigir_accion_registra_solo_con_admin
+anotadas = []
+bitacoraModel.registrar = lambda *a, **k: anotadas.append((a, k))
+fact = {"id_usuario": 2, "rol": "facturador", "permisos": {"descuentos": 5.0}}
+shell_con(fact, no_pedir).exigir("descuentos", lambda a, m: None, accion="descuento")
+assert anotadas == []  # con permiso propio: sin bitácora
+shell_con({"id_usuario": 2, "rol": "facturador"}, lambda cb: None).exigir(
+    "descuentos", lambda a, m: None, accion="descuento")
+assert anotadas == []  # cancelado: sin bitácora
+shell_con({"id_usuario": 2, "rol": "facturador"}, lambda cb: cb(jefe)).exigir(
+    "descuentos", lambda a, m: None, accion="descuento", detalle="10%")
+assert anotadas == [((2, "descuento", "10%"), {"id_autoriza": 1, "motivo": None})], anotadas
+
 print("OK")
