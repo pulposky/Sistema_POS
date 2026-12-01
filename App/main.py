@@ -18,6 +18,7 @@ import flet as ft
 from routers.navegacion import registrar_secciones
 
 # ---------------- BASE DE DATOS ----------------
+from database import migrar
 from database.bd import conectar
 from ui.shell import Shell
 
@@ -57,6 +58,14 @@ def main(pagina: ft.Page):
 
     # Verifica la base de datos una sola vez al iniciar la app
     probar_conexion()
+
+    # Aplica las migraciones pendientes; si falla, no se abre la carcasa
+    try:
+        migrar.aplicar()
+    except Exception as error:
+        pagina.add(ft.Text(f"Error al actualizar la base de datos: {error}", color=ft.Colors.RED))
+        pagina.update()
+        return
 
     # Configuración general
     pagina.title = "SENA"
