@@ -381,3 +381,22 @@ Prueba en vivo con computer use: respaldar `tienda_db`, correr las migraciones, 
 12. revisar la marca y el logo.
 
 Al final, restaurar la base y verificarla.
+
+### Task 13: Quitar "Empresa/Lugar" del POS (se ejecuta antes de la Task 6)
+
+**Files:** todos los que usan `lugar`, `notas_empresa`, `SenaEmpresa` o `Campesena` en `App/` (unas 150 menciones; `grep -rni "lugar\|notas_empresa\|senaempresa\|campesena" App --include=*.py`). Los más cargados son `utils/generarFactura.py`, `utils/metodoPago.py`, `controllers/ventasController.py`, `models/ventasModel.py`, `utils/crearP_C.py` y `utils/buscarProducto.py`.
+**Spec:** sección "Adición 2026-12-01: quitar Empresa/Lugar".
+
+**Interfaces:**
+- `metodo_pago_view` deja de entregar `notas_empresa`; entrega solo `notas` (str).
+- `confirmar_factura` guarda `notas` como texto plano.
+- `ventasController.parsear_notas_empresa` se reemplaza por `notas_como_texto(notas: str | None) -> str`. Si la nota es JSON (`{"empresa": "nota"}`), devuelve las líneas "Empresa: nota" unidas por `\n`; si no lo es, la devuelve tal cual.
+- El ticket y el PDF ya no agrupan por empresa ni imprimen el lugar; muestran las notas con `notas_como_texto`.
+- Los INSERT de producto que hace el POS, si incluyen `lugar`, usan `'Bodega Principal'`. Los UPDATE de producto no tocan `lugar`.
+
+- [ ] **Step 1:** Tests:
+  - en `tests/test_ticket_y_panel.py`, `test_ticket_sin_empresa` (el ticket de una venta con dos productos no contiene "SenaEmpresa" ni "Campesena" ni encabezados de empresa);
+  - en `tests/test_vender_logica.py`, `test_notas_como_texto` (con JSON `{"SenaEmpresa":"a","Campesena":"b"}` → `"SenaEmpresa: a\nCampesena: b"`; con un texto plano, devuelve el mismo texto; con None → `""`);
+  - en `tests/test_marca.py`, `test_sin_empresas_fijas`: en `App/**/*.py`, "senaempresa" y "campesena" solo pueden aparecer dentro de tests de compatibilidad, es decir, ninguna aparición en App.
+  Ajustar los tests existentes que esperaban el lugar o las notas por empresa.
+- [ ] **Step 2:** FAIL → implementar → todos los tests en `OK`. Commit `refactor: quitar Empresa/Lugar del POS`.

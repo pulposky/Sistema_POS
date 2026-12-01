@@ -235,3 +235,10 @@ Las marcadas **(usuario)** las decidió el dueño. Las demás son decisiones mí
 - Si la búsqueda sin tildes va en SQL o en Python.
 - La tecla exacta de "Guardar como cotización" y de "Cerrar caja", sin chocar con los atajos actuales (ver `README` de atajos).
 - El diseño visual fino de los diálogos nuevos, con `ui/componentes.py` y `ui/tema.py`.
+
+## Adición 2026-12-01: quitar "Empresa/Lugar" (decisión del dueño)
+
+El campo "Empresa/Lugar" existía porque había productos de SenaEmpresa y de Campesena. Ahora el POS es de un solo negocio, así que el POS deja de usarlo:
+- Se quitan la columna Empresa/Lugar de las tablas, los formularios y la búsqueda, los dropdowns con "SenaEmpresa"/"Campesena", las notas separadas por empresa del método de pago y la agrupación por empresa del ticket y del PDF. Queda una sola caja de notas.
+- La columna `producto.lugar` **no se borra de la base**, porque la tienda web la usa (`Marketplace/controllers/productoController.js`, con valor por defecto 'Bodega Principal'). El POS deja de leerla y mostrarla. Cuando el POS crea o edita un producto, no la toca; si un INSERT la necesita, usa 'Bodega Principal', igual que la tienda.
+- Las ventas viejas que tienen las notas en JSON por empresa se siguen mostrando y reimprimiendo, aplanadas como texto ("Empresa: nota"). No se migra ningún dato.
