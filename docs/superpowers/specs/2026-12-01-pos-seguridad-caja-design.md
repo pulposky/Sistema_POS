@@ -18,7 +18,7 @@ El dueño usa el POS en su negocio, con varios cajeros que comparten la base `ti
 - Turno de caja por cajero, con cierre ciego y PDF.
 - Vender sin stock solo con autorización; el stock queda negativo.
 - Bitácora de acciones delicadas, con filtros y exportable a Excel.
-- Bloqueo de login, cierre por inactividad y motivo obligatorio.
+- Bloqueo de login y motivo obligatorio.
 - Cotizaciones con PDF y conversión a venta.
 - Búsqueda F3 nueva.
 - Marca configurable (sin SENA).
@@ -26,6 +26,7 @@ El dueño usa el POS en su negocio, con varios cajeros que comparten la base `ti
 
 ## Lo que no se hace
 
+- Cierre de sesión por inactividad (el dueño lo descartó el 2026-12-01).
 - Retiros o ingresos de efectivo a mitad de turno (no se pidieron). El cierre cuenta solo la base y las ventas.
 - Cuentas por cobrar, abonos o la gestión de lo fiado. "Crédito" sigue siendo solo un método de pago.
 - Cambiar la tienda web o sus tablas.
@@ -66,7 +67,7 @@ El dueño usa el POS en su negocio, con varios cajeros que comparten la base `ti
 ```
 pos_config(clave VARCHAR(40) PK, valor TEXT)
   nombre_negocio="Mi Negocio", nit, direccion, telefono, logo (ruta),
-  minutos_inactividad=10, dias_vigencia_cotizacion=15
+  dias_vigencia_cotizacion=15
 
 pos_permisos(id_usuario INT, permiso VARCHAR(40), tope DECIMAL(5,2) NULL,
              PRIMARY KEY(id_usuario, permiso))
@@ -132,12 +133,6 @@ Anular y vender sin stock piden un motivo (texto, mínimo 5 caracteres) en el mi
 
 `iniciar_sesion` cuenta los fallos por nombre de usuario en `pos_bloqueo_login`. Al 5.º fallo seguido, el usuario queda bloqueado 15 minutos, aunque luego escriba bien la clave. Un acierto pone el contador en cero. El mensaje es el mismo para un usuario que no existe y para una clave errada, salvo "Usuario bloqueado hasta HH:MM". En Admin, la pestaña Usuarios muestra los bloqueados y tiene un botón "Desbloquear".
 
-### Inactividad
-
-- La carcasa anota la hora de la última tecla o el último clic. Para el clic, usa los eventos que ya recibe; si Flet no expone un evento global de puntero, cuenta solo el teclado y los `on_click` del menú (lo decide el builder).
-- Un bucle async, con el patrón de `_vigilar_pedidos`, revisa cada 30 s. Al pasar `minutos_inactividad` (de `pos_config`, 10 por defecto) **bloquea la pantalla**: un cuadro tapa todo y pide la clave del mismo usuario. La venta a medias y los documentos en espera siguen en memoria.
-- En ese cuadro, "Cambiar de usuario" hace lo mismo que Salir: avisa de los documentos abiertos y, si se confirma, vuelve al login y los descarta. El turno de caja **no** se cierra por inactividad ni por salir.
-- `minutos_inactividad` se edita en Admin (pestaña Negocio, abajo). 0 = desactivado.
 
 ### Caja por turno
 
@@ -212,12 +207,12 @@ Quedan: Vender, Cotizaciones, Caja, Pedidos web, Facturas, Inventario, Compras, 
 
 Las marcadas **(usuario)** las decidió el dueño. Las demás son decisiones mías, para que las revise.
 
-1. **(usuario) Anular una venta de un turno ya cerrado.** El cierre viejo no se toca. Si la venta tenía efectivo, ese monto se resta del efectivo esperado del turno ABIERTO de quien anula, y su cierre lo muestra como "Devoluciones de turnos anteriores". Para eso hacen falta columnas nuevas en `venta` (NULL): `anulada_en_turno` y `fecha_anulacion`. Quien anula tiene que tener un turno abierto. Anular dentro del mismo turno simplemente saca la venta de las ACTIVAS. Anular **no devuelve stock**, como hoy (se conserva).
+1. **(usuario) Anular una venta de un turno ya cerrado.** El cierre viejo no se toca. Si la venta tenía efectivo, ese monto se resta del efectivo esperado del turno ABIERTO de quien anula, y su cierre lo muestra como "Devoluciones de turnos anteriores". Para eso hacen falta columnas nuevas en `venta` (NULL): `anulada_en_turno` y `fecha_anulacion`. Quien anula tiene que tener un turno abierto. Anular dentro del mismo turno simplemente saca la venta de las ACTIVAS. **(usuario) Stock al anular una venta.** En el mismo diálogo del motivo, quien anula elige una de tres opciones, cada una con su aclaración en pantalla: 1) "Devolver todo al inventario: el producto volvió en buen estado"; 2) "No devolver: el producto no volvió o está dañado"; 3) "Elegir por producto": una casilla por línea, marcada por defecto, que devuelve esa línea. La devolución va en la misma transacción que la anulación. La bitácora guarda la opción, las líneas devueltas y el motivo. Es un cambio respecto a hoy, donde anular nunca devuelve el stock. Vale para ventas; compras y remisiones anuladas siguen como hoy. Las ventas de pedidos web siguen sin poder anularse.
 2. **(usuario) Pedidos web en efectivo (contra entrega).** Al entregarlos con F9, `entregar_pedido` pone `pago_efectivo = total` cuando el método mapeado es Efectivo, y la plata suma al esperado del turno de quien entrega. Los pedidos pagados en línea (Nequi o Transferencia) dejan los pagos en NULL y van solo en la línea informativa "Pedidos web entregados". En "ventas por método", los pedidos web van aparte de las ventas del mostrador.
 3. **Editar facturas ya existe** (`actualizarDocumentosController.actualizar_documento`, desde Facturas). Solo se pone detrás de `anular_editar` y se anota `editar_factura`. Si la edición cambia el total o el método de una venta en efectivo de un turno abierto, el esperado se recalcula solo, porque se lee de `venta`. Editar una venta de un turno cerrado solo se permite si no cambia el total ni el método.
 4. **Turno viejo.** Si el turno abierto de un cajero empezó antes de hoy, Vender no cobra hasta cerrarlo: sale el aviso "Tienes una caja abierta desde el …; ciérrala para seguir", con el cierre ciego de siempre. El cajero siempre puede cerrar su propio turno; no depende de un admin.
 5. **Fórmulas.** Para Efectivo y Mixto: `pago_efectivo = efectivo recibido − cambio`, y `pago_transferencia = transferencia`. En el resto: `pago_transferencia = total`, salvo Crédito, que deja los dos en 0. Los métodos se guardan con los valores exactos que ya usa el código (`Efectivo`, `Transferencia`, `Nequi`, `Mixto`, `Credito` sin tilde), más el nuevo `Tarjeta`. El resumen agrupa por ese texto exacto y lo muestra con su nombre bonito.
-6. **Autorizaciones en espera.** La línea guarda `sin_stock_autorizado`, `id_autoriza` y `motivo`, y viaja así a documentos en espera (F4). La autorización vale aunque cobre otro usuario o después de un bloqueo por inactividad. La bitácora se escribe al cobrar, con quien autorizó.
+6. **Autorizaciones en espera.** La línea guarda `sin_stock_autorizado`, `id_autoriza` y `motivo`, y viaja así a documentos en espera (F4). La autorización vale aunque cobre otro usuario. La bitácora se escribe al cobrar, con quien autorizó.
 7. **Descuentos.** El tope se valida **por línea**. Al cotizar se aplica la misma regla. Al convertir una cotización en venta, los descuentos de la cotización ya cuentan como autorizados (la línea trae `id_autoriza`), y solo se revalida un descuento que se suba después.
 8. **Bloqueo de login y FKs.** El bloqueo vale solo en el POS; la tienda web no lo lee. Las tablas `pos_*` no llevan FK hacia `usuarios`, para no amarrar la tabla compartida. Al borrar un usuario desde Admin se borran sus filas de `pos_permisos` y `pos_bloqueo_login`; los turnos y la bitácora se conservan como historial.
 
@@ -226,7 +221,7 @@ Las marcadas **(usuario)** las decidió el dueño. Las demás son decisiones mí
 0. Bugs de la prueba en vivo.
 1. Migraciones y `pos_config`, con marca configurable y sin SENA.
 2. Permisos (catálogo, `ctx.exigir`, pestaña Permisos) y bitácora (modelo, pestaña, Excel).
-3. Bloqueo de login, límite de la clave de admin e inactividad.
+3. Bloqueo de login y límite de la clave de admin.
 4. Reemplazar los chequeos de rol por permisos en cada acción (anular, editar, crédito, reimprimir, costos, secciones), con motivo.
 5. Vender sin stock y descuentos con tope.
 6. Caja por turno: columnas de `venta`, Tarjeta, apertura, cierre ciego, ticket y sección Caja.
