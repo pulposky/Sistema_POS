@@ -295,6 +295,7 @@ def remision(contexto: Contexto) -> Seccion:
         guardadas.clear()  # la lista de F6/F7 ya quedó vieja
         pintar()
         numero = resultado["id_remision"]
+        contexto.reenfocar()  # el PDF se abrió en otra ventana
         if resultado.get("ruta_pdf"):
             aviso(pagina, f"Remisión #{numero} guardada.", "exito")
         else:

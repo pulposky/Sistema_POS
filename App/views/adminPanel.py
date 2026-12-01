@@ -900,10 +900,6 @@ def admin_panel_view(contexto: Contexto) -> Seccion:
         "respaldo": crear_boton_seccion("respaldo", "💾 Respaldo", ft.Icons.SAVE_ALT),
     }
 
-    def cerrar_sesion(e=None):
-        """Sale del panel de administración y vuelve a Vender."""
-        contexto.ir_a("vender")
-
     def teclado(e: ft.KeyboardEvent) -> bool:
         """F5 recarga la sección actual."""
         if e.key == "F5":
@@ -911,37 +907,10 @@ def admin_panel_view(contexto: Contexto) -> Seccion:
             return True
         return False
 
-    # Barra superior: título, administrador autenticado y botón de cerrar sesión
-    header = ft.Container(
-        bgcolor=ft.Colors.WHITE,
-        border=ft.Border.all(1, ft.Colors.BLACK),
-        padding=ft.Padding.symmetric(horizontal=20, vertical=10),
-        content=ft.Row(
-            [
-                ft.Row(
-                    [
-                        ft.Image(src="Logo_sena.png", width=50, height=50),
-                        ft.Text("Panel de Administración", size=18, weight="bold"),
-                        ft.Text(f"Administrador: {admin.get('nombre', '')}", size=15),
-                    ],
-                    spacing=15,
-                    vertical_alignment=ft.CrossAxisAlignment.CENTER,
-                    expand=True,
-                ),
-                ft.Button(
-                    "Cerrar panel",
-                    icon=ft.Icons.LOGOUT,
-                    bgcolor=ft.Colors.RED,
-                    color=ft.Colors.WHITE,
-                    on_click=cerrar_sesion,
-                    width=230,
-                    height=40,
-                ),
-            ],
-            alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
-            vertical_alignment=ft.CrossAxisAlignment.CENTER,
-        ),
-    )
+    # Encabezado de sección, como en Inventario
+    header = ft.Row([ft.Text("Panel de administración", size=17, weight="bold"),
+                     ft.Text(f"Administrador: {admin.get('nombre', '')}", size=15)],
+                    spacing=15)
 
     contenido = (
         ft.Column(
@@ -979,6 +948,12 @@ def admin_panel_view(contexto: Contexto) -> Seccion:
 
     # Resalto el botón de la sección con la que arranca el panel
     resaltar_boton_activo()
+
+    # Usuarios ya cargada al abrir: si no, la pestaña salía vacía hasta Recargar
+    try:
+        cargar_usuarios()
+    except Exception as err:
+        print(f"No se pudo cargar la lista de usuarios: {err}")
 
     # Los datos se recargan cada vez que se entra al panel (ya montado)
     def al_mostrar():

@@ -198,10 +198,31 @@ assert shell2._secciones == {} and shell2._contadores == {}
 # Contador de pedidos web: se pone al entrar, None no rompe ni pone insignia, y el bucle de 60 s muere al salir
 assert shell._contadores["pedidos_web"] == 4
 shell._pintar()
-etiquetas = {d.label: d.badge for d in shell._rail.destinations}
-assert etiquetas["Pedidos web"].label == "4" and etiquetas["Vender"] is None
+# Flet 1.1.4 no dibuja el badge del destino: va en el icono (Icon.badge)
+etiquetas = {d.label: d.icon.badge for d in shell._rail.destinations}
+assert isinstance(etiquetas["Pedidos web"], ft.Badge) and etiquetas["Pedidos web"].label == "4"
+assert etiquetas["Vender"] is None
 shell.poner_contador("pedidos_web", None)  # la base falló: sin insignia y sin error
-assert all(d.badge is None for d in shell._rail.destinations)
+assert all(isinstance(d.icon, ft.Icon) and d.icon.badge is None for d in shell._rail.destinations)
+
+# test_badge_en_icono: con 8 hay badge "8"; con 0 el icono es normal
+shell.poner_contador("pedidos_web", 8)
+dest = {d.label: d for d in shell._rail.destinations}["Pedidos web"]
+assert isinstance(dest.icon.badge, ft.Badge) and dest.icon.badge.label == "8"
+shell.poner_contador("pedidos_web", 0)
+dest = {d.label: d for d in shell._rail.destinations}["Pedidos web"]
+assert isinstance(dest.icon, ft.Icon) and dest.icon.badge is None
+
+# test_reenfocar_restaura_teclado y foco de la ventana
+shell.pagina.on_keyboard_event = None
+shell.reenfocar()
+assert shell.pagina.on_keyboard_event == shell._teclado
+shell.pagina.on_keyboard_event = None
+shell.pagina.window.on_event(SimpleNamespace(type=ft.WindowEventType.BLUR))
+assert shell.pagina.on_keyboard_event is None
+shell.pagina.window.on_event(SimpleNamespace(type=ft.WindowEventType.FOCUS))
+assert shell.pagina.on_keyboard_event == shell._teclado
+assert shell._ctx.reenfocar == shell.reenfocar
 
 import asyncio
 bucles = []

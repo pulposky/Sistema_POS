@@ -30,6 +30,8 @@ class Contexto:
     admin: dict | None = None  # administrador que desbloqueó la sección (si hubo candado)
     # Recuenta los pedidos web por entregar y actualiza el contador del menú
     actualizar_pedidos: Callable[[], None] = lambda: None
+    # Devuelve el teclado a la sección activa (tras abrir un PDF en otra ventana)
+    reenfocar: Callable[[], None] = lambda: None
 
 
 # (clave, texto, icono, solo_admin)
@@ -73,6 +75,7 @@ class Shell:
         pagina.window.maximized = True
         pagina.theme = crear_tema()
         pagina.on_keyboard_event = self._teclado
+        pagina.window.on_event = self._al_evento_ventana
 
     # ---------- API ----------
     def registrar(self, clave, fabrica: Callable[[Contexto], Seccion]):
@@ -100,7 +103,7 @@ class Shell:
             return
         self.usuario = usuario
         self._ctx = Contexto(self.pagina, usuario, self.ir_a, self.pedir_admin,
-                             actualizar_pedidos=self.actualizar_pedidos)
+                             actualizar_pedidos=self.actualizar_pedidos, reenfocar=self.reenfocar)
         self.montar()
         self.actualizar_pedidos()
         self._vigilar_pedidos()
@@ -130,6 +133,15 @@ class Shell:
         self._pintar()
         if self._activa.al_mostrar:
             self._activa.al_mostrar()
+
+    def reenfocar(self):
+        """Reengancha el teclado: tras abrir un PDF en otra ventana Flet deja de enviar atajos."""
+        self.pagina.on_keyboard_event = self._teclado
+        self.pagina.update()
+
+    def _al_evento_ventana(self, e):
+        if e.type == ft.WindowEventType.FOCUS:
+            self.reenfocar()
 
     def poner_contador(self, clave, n: int | None):
         self._contadores[clave] = n
@@ -208,11 +220,12 @@ class Shell:
         iconos = {clave: icono for clave, _, icono, _ in ITEMS_MENU}
         self._rail.destinations = [
             ft.NavigationRailDestination(
-                icon=ft.Icons.LOCK if bloqueado else iconos[clave],
+                # Flet 1.1.4 no dibuja badge en el destino: va en el icono
+                icon=ft.Icon(ft.Icons.LOCK if bloqueado else iconos[clave],
+                             badge=(ft.Badge(label=str(self._contadores[clave]), bgcolor=ft.Colors.AMBER_700,
+                                             text_color=ft.Colors.BLACK)
+                                    if self._contadores.get(clave) else None)),
                 label=_TEXTOS[clave],
-                badge=(ft.Badge(label=str(self._contadores[clave]), bgcolor=ft.Colors.AMBER_700,
-                                text_color=ft.Colors.BLACK)
-                       if self._contadores.get(clave) else None),
             )
             for clave, bloqueado in self._visibles
         ]

@@ -177,7 +177,7 @@ def entradas_view(contexto: Contexto) -> Seccion:
         ft.Row([boton_accion("Agregar producto", ft.Icons.ADD, abrir_busqueda, "F3"),
                 boton_accion("Guardar entrada", ft.Icons.SAVE, guardar_entrada, "F9", "cobrar")],
                wrap=True, spacing=10),
-        ft.Container(content=ft.Row([tabla], scroll=ft.ScrollMode.AUTO), expand=True,
+        ft.Container(content=ft.Row([tabla], scroll=ft.ScrollMode.AUTO), expand=True, alignment=ft.Alignment.TOP_CENTER,
                      padding=10, border=ft.Border.all(1, ft.Colors.GREY_300), border_radius=10),
     ], expand=True, spacing=12))
 
