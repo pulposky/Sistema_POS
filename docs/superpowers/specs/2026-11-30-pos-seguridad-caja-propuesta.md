@@ -74,3 +74,14 @@ Brainstorming corto para lo que falta definir:
 - si la bitácora se puede exportar.
 
 Después: diseño completo, revisión del diseño por un agente, aprobación, plan, y ejecución con un revisor por tarea.
+
+## Respuestas del brainstorming (2026-11-30, sesión pos-seguridad-caja)
+
+1. PDF: el **cierre de caja** sale en ticket de 80 mm (térmica o PDF de ese ancho). La **cotización** sale en hoja carta con logo, datos del cliente, tabla y vigencia.
+2. Inactividad: **10 minutos por defecto, configurable en Admin**. La venta a medias queda en espera y se avisa al volver a entrar.
+3. Bitácora: se ve en Admin con filtros (fecha, usuario, tipo) y **se exporta a Excel** (mismo generador que Inventario).
+4. Permisos: los 7 de la propuesta **más** vender a crédito (fiado), reimprimir facturas, ver costos y ganancias, y entregar pedidos web.
+
+Hallazgo para el diseño: `venta` no guarda cuánto de un pago Mixto fue efectivo y cuánto transferencia (solo `dinero_recibido` y `cambio`). Para el cierre por método hace falta agregar columnas a `venta` (NULL permitido; es tabla solo del POS) y que `guardar_factura` las llene.
+
+Siguiente paso: escribir el diseño completo en `docs/superpowers/specs/2026-11-30-pos-seguridad-caja-design.md`, pasarlo por el builder check y pedir aprobación. Después, writing-plans (primer bloque: los bugs de la prueba en vivo).
