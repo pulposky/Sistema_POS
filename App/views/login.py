@@ -12,7 +12,7 @@ Navegación:
 """
 
 import flet as ft
-from models.loginModel import iniciar_sesion
+from models import loginModel
 from ui.shell import Seccion
 from utils.marca import logo_ui
 # =========================================================
@@ -38,11 +38,17 @@ def login_view(pagina: ft.Page, al_entrar) -> Seccion:
             mensaje.color = "orange"
         else:
             # Si las credenciales son correctas navego al menu
-            resultado = iniciar_sesion(usuario.value, password.value)
+            resultado = loginModel.iniciar_sesion(usuario.value, password.value)
             if resultado:
                 # Login exitoso: la carcasa reemplaza esta pantalla por el menú
                 al_entrar(resultado)
                 return
+            elif loginModel.ultimo_bloqueo:
+                # Demasiados fallos: aviso hasta qué hora no se puede entrar
+                mensaje.value = ("Usuario bloqueado por demasiados intentos. "
+                                 f"Podrá entrar a las {loginModel.ultimo_bloqueo:%H:%M}, "
+                                 "o pide a un administrador que lo desbloquee.")
+                mensaje.color = "red"
             else:
                 # Credenciales incorrectas: muestro mensaje en rojo
                 mensaje.value = "Usuario o contraseña incorrectos."

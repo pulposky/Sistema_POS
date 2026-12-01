@@ -6,90 +6,102 @@ que el nombre de usuario y la contraseña coincidan con un registro existente.
 """
 
 # Importa la función de conexión a la base de datos MySQL
+from datetime import datetime, timedelta
+
 from database.bd import conectar
+from models import bitacoraModel
 from utils.roles import puede_ingresar
 
 # Librería para verificar contraseñas hasheadas
 import bcrypt
 
-# Modelo para autenticación de usuarios.
+# Fallos seguidos que bloquean al usuario y minutos que dura el bloqueo
+MAX_INTENTOS = 5
+MINUTOS_BLOQUEO = 15
 
-# Esta función verifica si el usuario existe en la base de datos
-def iniciar_sesion(usuario, password):
+# Hasta cuándo sigue bloqueado el último usuario que intentó entrar (None si no lo está).
+# La vista lo lee para avisar; iniciar_sesion lo vuelve a poner en cada llamada.
+ultimo_bloqueo = None
+
+
+def desbloquear(usuario):
+    """Quita el bloqueo y los fallos de un usuario (lo usa el administrador)."""
+    conexion = conectar()
+    if conexion is None:
+        raise ConnectionError("sin conexión a la base de datos")
+    try:
+        cursor = conexion.cursor()
+        cursor.execute("DELETE FROM pos_bloqueo_login WHERE usuario = %s", (usuario,))
+        conexion.commit()
+    finally:
+        conexion.close()
+
+
+def iniciar_sesion(usuario, password, _ahora=None):
     """
     Valida las credenciales de un usuario contra la base de datos.
 
-    Parámetros:
-        usuario (str): Nombre de usuario ingresado por el usuario.
-        password (str): Contraseña ingresada por el usuario.
+    Cinco fallos seguidos (también con un usuario que no existe) bloquean ese
+    nombre 15 minutos: mientras dure, ni la clave correcta entra y
+    `ultimo_bloqueo` queda con la hora en que termina. `_ahora` es solo para tests.
 
     Retorna:
-        dict o None: Un diccionario con los datos del usuario si las
-        credenciales son correctas (incluye id_usuario, nombre, rol, etc.),
-        o None si no se encontró ningún registro que coincida.
+        dict o None: los datos del usuario si las credenciales son correctas
+        y no está bloqueado; None en cualquier otro caso.
     """
+    global ultimo_bloqueo
+    ultimo_bloqueo = None
+    ahora = _ahora or datetime.now()
 
-    # Conecto a la base de datos
-    # Establece conexión con MySQL usando la función auxiliar de bd.py
     conexion = conectar()
-
-    # Cursor tipo diccionario
-    # Se usa dictionary=True para que cada fila se devuelva como un diccionario
-    # en lugar de una tupla, permitiendo acceder a las columnas por nombre
     cursor = conexion.cursor(dictionary=True)
-
-    # Consulta SQL
-    # Busca un registro en la tabla 'usuarios' donde el nombre de usuario
-    # coincida exactamente con el parámetro recibido.
-    # La contraseña NO se compara aquí en SQL porque se almacena hasheada:
-    # primero se obtiene el hash del usuario y luego se verifica con bcrypt
-    sql = """SELECT * FROM usuarios WHERE usuario = %s"""
-
-    # Ejecuto la consulta
-    # Se pasan los parámetros de forma segura como tupla para que MySQL
-    # los escape correctamente y se evite la inyección SQL
-    cursor.execute(
-        sql,
-        (usuario,)
-    )
-
-    # Obtengo un solo resultado
-    # fetchone() retorna solo la primera fila encontrada o None si no hay
-    # coincidencias. Se usa fetchone() porque solo puede existir un usuario
-    # con ese nombre
-    resultado = cursor.fetchone()
-
-    cursor.close()
-    conexion.close()
-
-    # Si no existe el usuario, retorno None
-    if resultado is None:
-        return None
-
-    # Comparo la contraseña ingresada en texto plano contra el hash
-    # almacenado en la base de datos usando bcrypt. checkpw devuelve True
-    # si coinciden. Si el hash almacenado no es válido, capturamos el error.
     try:
-        password_valida = bcrypt.checkpw(
-            password.encode('utf-8'),
-            resultado['password'].encode('utf-8')
-        )
-    except ValueError:
-        password_valida = False
+        cursor.execute("SELECT * FROM usuarios WHERE usuario = %s", (usuario,))
+        resultado = cursor.fetchone()
+        cursor.execute(
+            "SELECT intentos, bloqueado_hasta FROM pos_bloqueo_login WHERE usuario = %s", (usuario,))
+        fila = cursor.fetchone() or {"intentos": 0, "bloqueado_hasta": None}
 
-    # Si la contraseña es incorrecta, retorno None
-    if not password_valida:
-        return None
+        hasta = fila["bloqueado_hasta"]
+        if hasta is not None and hasta > ahora:
+            ultimo_bloqueo = hasta
+            return None
 
-    # Credenciales válidas no bastan: solo Administrador y Facturador
-    # tienen permitido iniciar sesión en esta aplicación.
-    if not puede_ingresar(resultado.get("rol")):
-        return None
+        # El hash guardado puede ser inválido: cuenta como contraseña incorrecta
+        try:
+            valida = resultado is not None and bcrypt.checkpw(
+                password.encode('utf-8'), resultado['password'].encode('utf-8'))
+        except ValueError:
+            valida = False
 
-    # Retorno el usuario encontrado
-    # Si las credenciales son correctas, retorna un diccionario con los
-    # datos del usuario. Si son incorrectas, retorna None
-    return resultado
+        if valida:
+            # Solo Administrador y Facturador tienen permitido iniciar sesión
+            if not puede_ingresar(resultado.get("rol")):
+                return None
+            if fila["intentos"] or hasta is not None:
+                cursor.execute(
+                    "UPDATE pos_bloqueo_login SET intentos = 0, bloqueado_hasta = NULL WHERE usuario = %s",
+                    (usuario,))
+                conexion.commit()
+            return resultado
+
+        intentos = fila["intentos"] + 1
+        bloquea = intentos >= MAX_INTENTOS
+        if bloquea:
+            ultimo_bloqueo = ahora + timedelta(minutes=MINUTOS_BLOQUEO)
+        cursor.execute(
+            "INSERT INTO pos_bloqueo_login (usuario, intentos, bloqueado_hasta) VALUES (%s, %s, %s) "
+            "ON DUPLICATE KEY UPDATE intentos = VALUES(intentos), bloqueado_hasta = VALUES(bloqueado_hasta)",
+            (usuario, 0 if bloquea else intentos, ultimo_bloqueo))
+        conexion.commit()
+    finally:
+        cursor.close()
+        conexion.close()
+
+    if bloquea:
+        bitacoraModel.registrar(resultado["id_usuario"] if resultado else 0,  # 0: usuario inexistente
+                                "login_bloqueado", f"usuario: {usuario}")
+    return None
 
 
 # Autentica a un administrador a partir de su contraseña.

@@ -5,7 +5,7 @@ Es el módulo exclusivo del administrador para administrar la aplicación.
 Se abre desde la pantalla de bienvenida mediante el botón "Administración",
 que solicita la contraseña de un administrador antes de mostrar el panel.
 
-El panel tiene 5 secciones:
+El panel tiene 7 secciones (incluye Permisos por facturador y Bitácora con Excel):
   - 📊 Indicadores: ventas/compras del día, productos, stock bajo,
     clientes, proveedores, usuarios y últimas ventas.
   - 👥 Usuarios: crear, editar (nombre/login/rol), cambiar contraseña y
@@ -26,9 +26,11 @@ import os
 import shutil
 
 from controllers import adminController
-from models import configModel
+from models import bitacoraModel, configModel, permisosModel
 from database.bd import DB_HOST, DB_NAME, DB_PORT, DB_USER
 from utils.confirmacion import confirmar_view
+from utils import exportarBitacora
+from utils.permisos import CATALOGO
 from utils.marca import CARPETA_APP, logo_ui, titulo_ventana
 from utils.notificaciones import mostrar_notificacion
 from ui.shell import Seccion, Contexto
@@ -213,6 +215,7 @@ def admin_panel_view(contexto: Contexto) -> Seccion:
             ft.DataColumn(ft.Text("Nombre")),
             ft.DataColumn(ft.Text("Login")),
             ft.DataColumn(ft.Text("Rol")),
+            ft.DataColumn(ft.Text("Bloqueado")),
             ft.DataColumn(ft.Text("Acciones")),
         ],
         rows=[],
@@ -237,10 +240,13 @@ def admin_panel_view(contexto: Contexto) -> Seccion:
                         ft.DataCell(ft.Text(str(u.get("nombre", "-")) + (" (tú)" if es_fila_actual else ""))),
                         ft.DataCell(ft.Text(str(u.get("usuario", "-")))),
                         ft.DataCell(ft.Text(str(u.get("rol", "-")), weight="bold")),
+                        ft.DataCell(ft.Text("Sí" if u.get("bloqueado") else "No")),
                         ft.DataCell(
                             botones_tabla([
                                 ("✏️ Editar", lambda e, u=u: dialogo_usuario(u)),
                                 ("🔑 Contraseña", lambda e, u=u: dialogo_password(u)),
+                                *([("🔓 Desbloquear", lambda e, u=u: desbloquear_usuario(u))]
+                                  if u.get("bloqueado") else []),
                                 ("🗑️ Eliminar", lambda e, u=u: eliminar_usuario(u)),
                             ])
                         ),
@@ -248,6 +254,16 @@ def admin_panel_view(contexto: Contexto) -> Seccion:
                 )
             )
         pagina.update()
+
+    def desbloquear_usuario(u):
+        try:
+            adminController.desbloquear_usuario(u.get("usuario"))
+        except Exception as error:
+            print(f"Error al desbloquear: {error}")
+            mostrar_notificacion(pagina, "No se pudo desbloquear al usuario.", error=True)
+            return
+        cargar_usuarios()
+        mostrar_notificacion(pagina, f"Usuario '{u.get('usuario')}' desbloqueado.")
 
     def dialogo_usuario(u=None):
         """Abre el diálogo para crear un usuario o editar uno existente."""
@@ -612,6 +628,117 @@ def admin_panel_view(contexto: Contexto) -> Seccion:
         dialogo.open = True
         pagina.update()
 
+    # ================== SECCIÓN: PERMISOS ==================
+
+    facturadores = {}  # id (texto) -> usuario
+    lista_facturadores = ft.Dropdown(label="Facturador", width=300)
+    casillas = {p: ft.Checkbox(label=n, value=p == "vender", disabled=p == "vender")
+                for p, n in CATALOGO.items()}
+    campo_tope = ft.TextField(label="Tope % (0-100)", width=140, value="0", dense=True)
+
+    def cargar_facturadores():
+        facturadores.clear()
+        facturadores.update({str(u["id_usuario"]): u for u in adminController.listar_usuarios()
+                             if u.get("rol") == "Facturador"})
+        lista_facturadores.options = [ft.dropdown.Option(key=k, text=u["nombre"]) for k, u in facturadores.items()]
+        pagina.update()
+
+    def mostrar_permisos_de(e=None):
+        """Marca las casillas con los permisos guardados del facturador elegido."""
+        if lista_facturadores.value not in facturadores:
+            return
+        try:
+            actuales = permisosModel.cargar(int(lista_facturadores.value))
+        except Exception as error:
+            print(f"Error al cargar permisos: {error}")
+            mostrar_notificacion(pagina, "No se pudieron cargar los permisos.", error=True)
+            return
+        for p, c in casillas.items():
+            c.value = p == "vender" or p in actuales
+        tope = actuales.get("descuentos")
+        campo_tope.value = f"{tope:g}" if tope is not None else "0"
+        pagina.update()
+
+    lista_facturadores.on_select = mostrar_permisos_de
+
+    def guardar_permisos(e=None):
+        if lista_facturadores.value not in facturadores:
+            mostrar_notificacion(pagina, "Elige un facturador.", error=True)
+            return
+        try:
+            tope = float(campo_tope.value.replace(",", ".") or 0)
+        except ValueError:
+            mostrar_notificacion(pagina, "El tope debe ser un número.", error=True)
+            return
+        permisos = {p: (tope if p == "descuentos" else None) for p, c in casillas.items() if c.value}
+        try:
+            adminController.guardar_permisos(admin, int(lista_facturadores.value), permisos)
+        except ValueError as error:
+            mostrar_notificacion(pagina, str(error), error=True)
+            return
+        except Exception as error:
+            print(f"Error al guardar permisos: {error}")
+            mostrar_notificacion(pagina, "No se pudieron guardar los permisos.", error=True)
+            return
+        mostrar_notificacion(pagina, "Permisos guardados.")
+
+    # ================== SECCIÓN: BITÁCORA ==================
+
+    filtro_desde = ft.TextField(label="Desde (AAAA-MM-DD)", width=170, dense=True)
+    filtro_hasta = ft.TextField(label="Hasta (AAAA-MM-DD)", width=170, dense=True)
+    filtro_usuario = ft.Dropdown(label="Usuario", width=200, dense=True)
+    filtro_accion = ft.TextField(label="Acción", width=170, dense=True)
+    tabla_bitacora = ft.DataTable(
+        columns=[ft.DataColumn(ft.Text(t)) for t in
+                 ("Fecha", "Usuario", "Acción", "Detalle", "Autorizó", "Motivo")],
+        rows=[],
+        border=ft.Border.all(1, ft.Colors.BLACK_26),
+        border_radius=10,
+        vertical_lines=ft.BorderSide(1, ft.Colors.BLACK_26),
+        horizontal_lines=ft.BorderSide(1, ft.Colors.BLACK_26),
+    )
+    filas_bitacora = []  # las que muestra la tabla: son las que se exportan
+
+    def cargar_bitacora(e=None):
+        try:
+            filas = bitacoraModel.listar(
+                filtro_desde.value.strip() or None, filtro_hasta.value.strip() or None,
+                int(filtro_usuario.value) if filtro_usuario.value else None,
+                filtro_accion.value.strip() or None)
+            usuarios = adminController.listar_usuarios()
+        except Exception as error:
+            print(f"Error al cargar la bitácora: {error}")
+            mostrar_notificacion(pagina, "No se pudo cargar la bitácora (revisa las fechas AAAA-MM-DD).", error=True)
+            return
+        filas_bitacora[:] = filas
+        tabla_bitacora.rows = [
+            ft.DataRow(cells=[ft.DataCell(ft.Text(formatear_fecha(f["fecha"]))),
+                              ft.DataCell(ft.Text(f.get("nombre_usuario") or "-")),
+                              ft.DataCell(ft.Text(f["accion"])),
+                              ft.DataCell(ft.Text(f.get("detalle") or "")),
+                              ft.DataCell(ft.Text(f.get("nombre_autoriza") or "")),
+                              ft.DataCell(ft.Text(f.get("motivo") or ""))])
+            for f in filas]
+        filtro_usuario.options = [ft.dropdown.Option(key="", text="Todos")] + [
+            ft.dropdown.Option(key=str(u["id_usuario"]), text=u["nombre"]) for u in usuarios]
+        pagina.update()
+
+    async def exportar_bitacora(e):
+        destino = await selector_archivos.save_file(
+            dialog_title="Guardar bitácora",
+            file_name=f"bitacora_{datetime.now():%Y%m%d_%H%M%S}.xlsx",
+            file_type=ft.FilePickerFileType.CUSTOM,
+            allowed_extensions=["xlsx"],
+        )
+        if not destino:
+            return
+        try:
+            exportarBitacora.exportar(filas_bitacora, destino)
+            mostrar_notificacion(pagina, f"Bitácora guardada en: {destino}")
+        except Exception as error:
+            print(f"Error al exportar la bitácora: {error}")
+            mostrar_notificacion(pagina, "No se pudo exportar la bitácora.", error=True)
+
     # ================== SECCIÓN: RESPALDO ==================
 
     async def generar_respaldo(e):
@@ -642,7 +769,7 @@ def admin_panel_view(contexto: Contexto) -> Seccion:
         return ft.Button(
             texto,
             icon=icono,
-            width=260,
+            width=170,
             height=44,
             style=ft.ButtonStyle(
                 shape=ft.RoundedRectangleBorder(radius=10),
@@ -670,12 +797,16 @@ def admin_panel_view(contexto: Contexto) -> Seccion:
             "usuarios": contenedor_usuarios,
             "productos": contenedor_productos,
             "negocio": contenedor_negocio,
+            "permisos": contenedor_permisos,
+            "bitacora": contenedor_bitacora,
             "respaldo": contenedor_respaldo,
         }
         for clave, contenedor in contenedores.items():
             contenedor.visible = clave == nombre
         resaltar_boton_activo()
         pagina.update()
+        if nombre in ("permisos", "bitacora"):
+            recargar_seccion_actual()
 
     def recargar_seccion_actual():
         """Recarga los datos de la sección que está visible (atajo F5)."""
@@ -685,6 +816,10 @@ def admin_panel_view(contexto: Contexto) -> Seccion:
             cargar_usuarios()
         elif seccion_actual["valor"] == "productos":
             cargar_productos()
+        elif seccion_actual["valor"] == "permisos":
+            cargar_facturadores()
+        elif seccion_actual["valor"] == "bitacora":
+            cargar_bitacora()
         # Respaldo no tiene datos que recargar
 
     # ================== CONTENIDO DE CADA SECCIÓN ==================
@@ -901,6 +1036,51 @@ def admin_panel_view(contexto: Contexto) -> Seccion:
         ),
     )
 
+    # -------- Permisos --------
+    contenedor_permisos = ft.Container(
+        expand=True,
+        visible=False,
+        content=ft.Column(
+            [
+                ft.Text("Permisos por facturador", size=17, weight="bold"),
+                ft.Divider(),
+                lista_facturadores,
+                *[ft.Row([c, campo_tope] if p == "descuentos" else [c]) for p, c in casillas.items()],
+                ft.Button("Guardar", icon=ft.Icons.SAVE, bgcolor=ft.Colors.GREEN, color=ft.Colors.WHITE,
+                          width=200, height=44, on_click=guardar_permisos),
+            ],
+            expand=True,
+            spacing=8,
+            scroll=ft.ScrollMode.AUTO,
+        ),
+    )
+
+    # -------- Bitácora --------
+    contenedor_bitacora = ft.Container(
+        expand=True,
+        visible=False,
+        content=ft.Column(
+            [
+                ft.Text("Bitácora de acciones", size=17, weight="bold"),
+                ft.Row([filtro_desde, filtro_hasta, filtro_usuario, filtro_accion,
+                        ft.Button("Buscar", icon=ft.Icons.SEARCH, on_click=cargar_bitacora, height=40),
+                        ft.Button("Exportar a Excel", icon=ft.Icons.SAVE_ALT, on_click=exportar_bitacora, height=40)],
+                       spacing=8, wrap=True),
+                ft.Divider(),
+                ft.Container(
+                    expand=True,
+                    content=ft.Column(
+                        [ft.Row([tabla_bitacora], scroll=ft.ScrollMode.ALWAYS)],
+                        expand=True,
+                        scroll=ft.ScrollMode.ALWAYS,
+                    ),
+                ),
+            ],
+            expand=True,
+            spacing=10,
+        ),
+    )
+
     # -------- Respaldo --------
     btn_generar_respaldo = ft.Button(
         "💾 Generar respaldo (.sql)",
@@ -969,6 +1149,8 @@ def admin_panel_view(contexto: Contexto) -> Seccion:
         "usuarios": crear_boton_seccion("usuarios", "👥 Usuarios", ft.Icons.PEOPLE_ALT),
         "productos": crear_boton_seccion("productos", "📦 Productos", ft.Icons.INVENTORY_2),
         "negocio": crear_boton_seccion("negocio", "🏪 Negocio", ft.Icons.STORE),
+        "permisos": crear_boton_seccion("permisos", "🔐 Permisos", ft.Icons.LOCK),
+        "bitacora": crear_boton_seccion("bitacora", "📜 Bitácora", ft.Icons.HISTORY),
         "respaldo": crear_boton_seccion("respaldo", "💾 Respaldo", ft.Icons.SAVE_ALT),
     }
 
@@ -1007,6 +1189,8 @@ def admin_panel_view(contexto: Contexto) -> Seccion:
                             contenedor_usuarios,
                             contenedor_productos,
                             contenedor_negocio,
+                            contenedor_permisos,
+                            contenedor_bitacora,
                             contenedor_respaldo,
                         ],
                         expand=True,

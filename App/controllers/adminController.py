@@ -10,8 +10,9 @@ levantan ValueError con un mensaje en español claro cuando los datos
 no son válidos, para que la vista solo tenga que mostrarlo.
 """
 
-from models import adminModel
+from models import adminModel, bitacoraModel, loginModel, permisosModel
 from models.usuariosModel import crear_usuario
+from utils.permisos import CATALOGO
 from utils.roles import es_administrador
 
 # Longitud mínima aceptada para una contraseña.
@@ -143,6 +144,46 @@ def eliminar_usuario(id_usuario, admin_id=None):
         )
 
     return adminModel.eliminar_usuario(id_usuario)
+
+
+def desbloquear_usuario(usuario):
+    """Quita el bloqueo de login de un usuario."""
+    return loginModel.desbloquear(usuario)
+
+
+def _texto_permisos(permisos):
+    """'vender, descuentos=10' (en el orden del catálogo) o 'ninguno'."""
+    return ", ".join(
+        p if permisos[p] is None else f"{p}={permisos[p]:g}" for p in CATALOGO if p in permisos
+    ) or "ninguno"
+
+
+def guardar_permisos(admin, id_usuario, permisos):
+    """
+    Guarda los permisos de un facturador y lo anota en la bitácora ("antes → después").
+
+    'permisos' es permiso -> tope (None si no lleva tope; un tope va de 0 a 100).
+    Lanza ValueError si quien guarda no es administrador, si el objetivo no existe
+    o es administrador, o si una clave o un tope no son válidos.
+    """
+    if not es_administrador((admin or {}).get("rol")):
+        raise ValueError("Solo un administrador puede cambiar permisos.")
+    objetivo = adminModel.obtener_usuario(id_usuario)
+    if not objetivo:
+        raise ValueError("El usuario ya no existe.")
+    if es_administrador(objetivo.get("rol")):
+        raise ValueError("Los administradores ya tienen todos los permisos.")
+    for clave, tope in permisos.items():
+        if clave not in CATALOGO:
+            raise ValueError(f"Permiso desconocido: {clave}.")
+        if tope is not None and not 0 <= tope <= 100:
+            raise ValueError("El tope debe estar entre 0 y 100.")
+
+    antes = permisosModel.cargar(id_usuario)
+    permisosModel.guardar(id_usuario, permisos)
+    bitacoraModel.registrar(
+        admin.get("id_usuario"), "cambiar_permisos",
+        f"{objetivo.get('nombre')}: {_texto_permisos(antes)} → {_texto_permisos(permisos)}")
 
 
 # =========================================================

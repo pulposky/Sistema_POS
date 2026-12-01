@@ -165,7 +165,10 @@ def listar_usuarios():
     try:
         cursor = conexion.cursor(dictionary=True)
         cursor.execute(
-            "SELECT id_usuario, nombre, usuario, rol FROM usuarios ORDER BY nombre ASC"
+            "SELECT u.id_usuario, u.nombre, u.usuario, u.rol, "
+            "COALESCE(b.bloqueado_hasta > NOW(), 0) AS bloqueado "
+            "FROM usuarios u LEFT JOIN pos_bloqueo_login b ON b.usuario = u.usuario "
+            "ORDER BY u.nombre ASC"
         )
         return cursor.fetchall()
     finally:
@@ -299,6 +302,11 @@ def eliminar_usuario(id_usuario):
         raise ValueError("Sin conexión a la base de datos.")
     try:
         cursor = conexion.cursor()
+        # Permisos y bloqueo del usuario se van con él (misma transacción)
+        cursor.execute("DELETE FROM pos_permisos WHERE id_usuario = %s", (id_usuario,))
+        cursor.execute(
+            "DELETE FROM pos_bloqueo_login WHERE usuario = (SELECT usuario FROM usuarios WHERE id_usuario = %s)",
+            (id_usuario,))
         cursor.execute("DELETE FROM usuarios WHERE id_usuario = %s", (id_usuario,))
         conexion.commit()
         if cursor.rowcount == 0:
