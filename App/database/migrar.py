@@ -54,6 +54,8 @@ def aplicar(conexion=None):
                 with open(os.path.join(CARPETA, nombre), encoding="utf-8") as f:
                     for sentencia in _sentencias(f.read()):
                         cursor.execute(sentencia)
+                        if cursor.with_rows:  # EXECUTE de 'SELECT 0' deja filas sin leer
+                            cursor.fetchall()
                 cursor.execute(
                     "INSERT INTO pos_migraciones (nombre, aplicada) VALUES (%s, NOW())", (nombre,)
                 )

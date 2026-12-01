@@ -31,6 +31,18 @@ class Conexion:
 
 cm.conectar = Conexion
 
+# Sin base: defectos sin AttributeError
+cm.conectar = lambda: None
+assert cm.obtener('nombre_negocio') == 'Mi Negocio'
+cm.conectar = Conexion
+
+# Un NULL en la tabla no pisa el defecto
+tabla['telefono'] = None
+tabla['nit'] = None
+assert cm.obtener('logo') == 'assets/logo_generico.png' and cm.obtener('telefono') == ''
+tabla.clear()
+cm._cache = None
+
 # Tabla vacía: devuelve el defecto
 assert cm.obtener('nombre_negocio') == 'Mi Negocio'
 assert cm.obtener('no_existe', 'x') == 'x'
@@ -39,4 +51,4 @@ assert cm.obtener('no_existe', 'x') == 'x'
 cm.guardar({'nombre_negocio': 'Tienda Ana', 'nit': '123'})
 assert cm.obtener('nombre_negocio') == 'Tienda Ana'
 assert cm.todas()['nit'] == '123' and cm.todas()['dias_vigencia_cotizacion'] == '15'
-print('OK: 2 casos')
+print('OK: 4 casos')

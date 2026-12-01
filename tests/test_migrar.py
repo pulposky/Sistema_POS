@@ -8,21 +8,29 @@ from database import migrar
 
 
 class Cursor:
+    with_rows = False
+
     def __init__(self, con):
         self.con = con
 
     def execute(self, sql, params=None):
+        if self.con.pendiente:
+            raise ValueError('Unread result found')
         if self.con.falla_en and self.con.falla_en in sql:
             raise ValueError('boom')
+        self.with_rows = sql.startswith('EXECUTE')
+        self.con.pendiente = self.with_rows
         self.con.sqls.append((sql, params))
 
     def fetchall(self):
+        self.con.pendiente = False
         return [(n,) for n in self.con.hechas]
 
 
 class Conexion:
     def __init__(self, hechas=(), falla_en=None):
         self.hechas, self.falla_en, self.sqls = list(hechas), falla_en, []
+        self.pendiente = False
 
     def cursor(self):
         return Cursor(self)
@@ -51,6 +59,12 @@ def test_falla_con_nombre():
         raise AssertionError('debía lanzar RuntimeError')
 
 
+def test_consume_result_sets():
+    # Si no se leen las filas de EXECUTE, la siguiente execute lanza (como mysql-connector)
+    assert len(migrar.aplicar(Conexion(hechas=['000_integracion_web.sql']))) == 2
+
+
 test_aplica_en_orden_y_salta_aplicadas()
+test_consume_result_sets()
 test_falla_con_nombre()
-print('OK: 2 casos')
+print('OK: 3 casos')

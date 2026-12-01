@@ -18,10 +18,12 @@ def _cargar():
     global _cache
     if _cache is None:
         conexion = conectar()
+        if conexion is None:  # sin base: defectos, sin cachear para reintentar luego
+            return dict(DEFECTOS)
         try:
             cursor = conexion.cursor()
             cursor.execute("SELECT clave, valor FROM pos_config")
-            _cache = {**DEFECTOS, **{c: v for c, v in cursor.fetchall()}}
+            _cache = {**DEFECTOS, **{c: v for c, v in cursor.fetchall() if v is not None}}
         finally:
             conexion.close()
     return _cache
