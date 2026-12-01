@@ -2,14 +2,17 @@
 
 import asyncio
 import inspect
+from datetime import datetime, timedelta
 from dataclasses import dataclass, replace
 from typing import Callable
 
 import flet as ft
 
+from models import permisosModel
 from models.ventasModel import contar_pedidos_por_entregar
 from ui.componentes import aviso, confirmar
 from ui.tema import crear_tema
+from utils.permisos import SECCION_PERMISO, tiene
 from utils.marca import logo_ui
 from utils.roles import es_administrador, es_facturador
 
@@ -33,6 +36,9 @@ class Contexto:
     actualizar_pedidos: Callable[[], None] = lambda: None
     # Devuelve el teclado a la sección activa (tras abrir un PDF en otra ventana)
     reenfocar: Callable[[], None] = lambda: None
+    # exigir(permiso, al_autorizar(admin|None, motivo|None), motivo=False, accion=None, detalle="", extra=None):
+    # la llena el Shell; sin permiso pide la clave de un admin
+    exigir: Callable[..., None] = lambda *a, **k: None
 
 
 # (clave, texto, icono, solo_admin)
@@ -53,13 +59,19 @@ _TEXTOS = {clave: texto for clave, texto, _, _ in ITEMS_MENU}
 SOLO_ADMIN = {clave for clave, _, _, solo_admin in ITEMS_MENU if solo_admin}
 
 
-def items_visibles(rol: str) -> list[tuple[str, bool]]:
-    """Ítems del menú para el rol; el facturador ve los de admin con candado."""
-    if es_administrador(rol):
-        return [(clave, False) for clave, *_ in ITEMS_MENU]
-    if es_facturador(rol):
-        return [(clave, solo_admin) for clave, _, _, solo_admin in ITEMS_MENU]
-    raise PermissionError(f"rol sin acceso al POS: {rol}")
+def _bloqueado(usuario: dict, clave: str) -> bool:
+    """True si abrir la sección pide clave de admin (solo admin, o permiso que el usuario no tiene)."""
+    if clave == "admin":
+        return not es_administrador(usuario.get("rol"))
+    return clave in SECCION_PERMISO and not tiene(usuario, SECCION_PERMISO[clave])
+
+
+def items_visibles(usuario: dict) -> list[tuple[str, bool]]:
+    """Ítems del menú para el usuario; los que no puede abrir llevan candado."""
+    rol = usuario.get("rol")
+    if not (es_administrador(rol) or es_facturador(rol)):
+        raise PermissionError(f"rol sin acceso al POS: {rol}")
+    return [(clave, _bloqueado(usuario, clave)) for clave, *_ in ITEMS_MENU]
 
 
 class Shell:
@@ -72,6 +84,7 @@ class Shell:
         self._clave_activa = None
         self._contadores = {}
         self._contar = contar_pedidos_por_entregar
+        self._clave_bloqueada_hasta = None  # tras 5 claves de admin falladas: no se vuelve a pedir hasta esa hora
         self._sesion = 0  # cambia al entrar y al salir: corta el recuento periódico de la sesión anterior
         pagina.window.maximized = True
         pagina.theme = crear_tema()
@@ -97,14 +110,20 @@ class Shell:
 
     def entrar(self, usuario: dict, clave="vender"):
         """Al iniciar sesión: arma la ventana con menú y abre Vender (u otra sección)."""
-        try:
-            self._visibles = items_visibles(usuario.get("rol"))
-        except PermissionError:
+        if not (es_administrador(usuario.get("rol")) or es_facturador(usuario.get("rol"))):
             aviso(self.pagina, "Este usuario no tiene acceso al sistema.", "error")
             return
+        usuario["permisos"] = {}  # el administrador no los necesita; si falla la carga, el facturador solo vende
+        if not es_administrador(usuario.get("rol")):
+            try:
+                usuario["permisos"] = permisosModel.cargar(usuario.get("id_usuario"))
+            except Exception as err:
+                print(f"Error al cargar los permisos: {err}")
+        self._visibles = items_visibles(usuario)
         self.usuario = usuario
         self._ctx = Contexto(self.pagina, usuario, self.ir_a, self.pedir_admin,
-                             actualizar_pedidos=self.actualizar_pedidos, reenfocar=self.reenfocar)
+                             actualizar_pedidos=self.actualizar_pedidos, reenfocar=self.reenfocar,
+                             exigir=self.exigir)
         self.montar()
         self.actualizar_pedidos()
         self._vigilar_pedidos()
@@ -119,8 +138,9 @@ class Shell:
             abrir_soporte(self.pagina)
             self._pintar()
             return
-        if clave in SOLO_ADMIN and not es_administrador(self.usuario.get("rol")) and "admin" not in kw:
-            self.pedir_admin(lambda admin: self.ir_a(clave, admin=admin))
+        if _bloqueado(self.usuario, clave) and "admin" not in kw:
+            self.exigir(SECCION_PERMISO.get(clave, "admin"), lambda admin, _: self.ir_a(clave, admin=admin),
+                        accion="abrir_seccion", detalle=clave)
             return
         if clave not in self._fabricas:
             aviso(self.pagina, f"{_TEXTOS.get(clave, clave)}: próximamente", "info")
@@ -175,16 +195,52 @@ class Shell:
     def pedir_admin(self, al_autorizar: Callable[[dict], None]):
         from utils.solicitarAdmin import solicitar_password_admin
 
+        hasta = self._clave_bloqueada_hasta
+        if hasta and datetime.now() < hasta:
+            aviso(self.pagina, f"Demasiados intentos; espera hasta {hasta:%H:%M}", "error")
+            self._pintar()
+            return
+
         def respuesta(admin):
             if admin:
                 al_autorizar(admin)
             else:
                 self._pintar()  # el riel vuelve a marcar la sección actual
 
-        dialogo = solicitar_password_admin(self.pagina, respuesta)
+        def bloquear():
+            self._clave_bloqueada_hasta = datetime.now() + timedelta(minutes=5)
+
+        self._mostrar(solicitar_password_admin(self.pagina, respuesta, (self.usuario or {}).get("id_usuario"), bloquear))
+
+    def _mostrar(self, dialogo):
         self.pagina.overlay.append(dialogo)
         dialogo.open = True
         self.pagina.update()
+
+    def exigir(self, permiso: str, al_autorizar: Callable[[dict | None, str | None], None], motivo: bool = False,
+               accion: str | None = None, detalle: str = "", extra: ft.Control | None = None):
+        """Con permiso (o admin) sigue sin clave; si no, pide la de un admin. Con motivo=True pide el motivo.
+        Si se cancela no llama a nada. `accion` escribe la bitácora solo cuando autorizó un admin."""
+        from models import bitacoraModel
+        from utils.autorizar import pedir_motivo
+        usuario = self.usuario
+
+        def terminar(admin, texto):
+            if admin and accion:
+                bitacoraModel.registrar(usuario.get("id_usuario"), accion, detalle,
+                                        id_autoriza=admin.get("id_usuario"), motivo=texto)
+            al_autorizar(admin, texto)
+
+        def con_motivo(admin):
+            if not motivo:
+                terminar(admin, None)
+                return
+            self._mostrar(pedir_motivo(self.pagina, "Motivo", lambda t: terminar(admin, t) if t else self._pintar(), extra))
+
+        if tiene(usuario, permiso):
+            con_motivo(None)
+        else:
+            self.pedir_admin(con_motivo)
 
     def salir(self):
         avisos = [t for s in self._secciones.values() if s.puede_salir and (t := s.puede_salir())]

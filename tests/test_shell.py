@@ -8,6 +8,9 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'App'))
 from models import configModel
 configModel._cache = dict(configModel.DEFECTOS)  # sin tocar la base real
 import flet as ft
+from models import bitacoraModel, permisosModel
+bitacoraModel.registrar = lambda *a, **k: None  # sin tocar la base real
+permisosModel.cargar = lambda id_usuario: {}  # sin tocar la base real
 from ui.shell import Seccion, Shell, items_visibles
 
 
@@ -37,14 +40,14 @@ def tecla(key, ctrl=False, alt=False, shift=False):
 
 
 # items_visibles por rol
-admin = items_visibles("admin")
+admin = items_visibles({"rol": "admin"})
 assert not any(b for _, b in admin)
 assert "entradas" in [c for c, _ in admin]
-fact = dict(items_visibles("facturador"))
+fact = dict(items_visibles({"rol": "facturador"}))
 assert fact["entradas"] and fact["admin"]
 assert not fact["vender"]
 try:
-    items_visibles("otro")
+    items_visibles({"rol": "otro"})
     raise AssertionError("debía lanzar PermissionError")
 except PermissionError:
     pass
@@ -180,8 +183,8 @@ pedidos[0]({"nombre": "Jefe", "rol": "admin"})
 assert ctxs[0].admin == {"nombre": "Jefe", "rol": "admin"}
 
 # Facturas es una sola sección sin candado (editar pide la clave dentro); ya no hay "Actualizar facturas"
-assert "actualizar_facturas" not in [c for c, _ in items_visibles("admin")]
-assert dict(items_visibles("facturador"))["facturas"] is False
+assert "actualizar_facturas" not in [c for c, _ in items_visibles({"rol": "admin"})]
+assert dict(items_visibles({"rol": "facturador"}))["facturas"] is False
 # Una clave admin-only pide admin al facturador y no construye la sección
 for clave in ("entradas",):
     ctxs.clear()
@@ -242,5 +245,35 @@ asyncio.sleep = lambda s: _dormir(0)
 asyncio.run(bucles[0]())
 asyncio.sleep = _dormir
 assert shell3._contadores == {}
+
+# Permisos: items_visibles por permiso y exigir
+conperm = dict(items_visibles({"rol": "facturador", "permisos": {"remisiones": None}}))
+assert conperm["remisiones"] is False and conperm["compras"] is True
+
+
+def shell_con(usuario, admin_falso):
+    sh = Shell(PaginaFalsa())
+    sh._contar = lambda: None
+    sh.usuario = usuario
+    sh.pedir_admin = admin_falso
+    return sh
+
+
+def no_pedir(cb):
+    raise AssertionError("no debía pedir la clave")
+
+
+recibido = []
+shell_con({"rol": "facturador", "permisos": {"descuentos": 5.0}}, no_pedir).exigir(
+    "descuentos", lambda a, m: recibido.append((a, m)))
+assert recibido == [(None, None)]
+jefe = {"id_usuario": 1, "rol": "admin"}
+recibido.clear()
+shell_con({"rol": "facturador"}, lambda cb: cb(jefe)).exigir("descuentos", lambda a, m: recibido.append((a, m)))
+assert recibido == [(jefe, None)]
+# Cancelar la clave no llama a nada
+recibido.clear()
+shell_con({"rol": "facturador"}, lambda cb: None).exigir("descuentos", lambda a, m: recibido.append((a, m)))
+assert recibido == []
 
 print("OK")

@@ -24,7 +24,10 @@ from models.loginModel import autenticar_admin
 # ============================================================================
 
 
-def solicitar_password_admin(pagina: ft.Page, callback):
+MAX_INTENTOS = 5
+
+
+def solicitar_password_admin(pagina: ft.Page, callback, id_usuario=None, al_bloquear=None):
     """
     Crea un diálogo modal que solicita la contraseña de un administrador.
 
@@ -33,12 +36,15 @@ def solicitar_password_admin(pagina: ft.Page, callback):
         callback (callable): Función que se ejecuta al terminar. Recibe:
             - dict: Datos del administrador autenticado (id_usuario, nombre,
               usuario, rol) si la contraseña fue correcta.
-            - False: Si el usuario canceló el diálogo.
+            - False: Si el usuario canceló el diálogo o falló 5 veces seguidas.
+        id_usuario: quien pide la clave (para la bitácora de intentos fallidos).
+        al_bloquear (callable): se llama tras el 5.º fallo, antes del callback.
 
     Retorna:
         ft.AlertDialog: Componente de diálogo listo para mostrarse.
     """
     dialogo_cerrado = False
+    fallos = 0
 
     def cerrar_dialogo():
         """Cierra el diálogo y restaura el teclado anterior."""
@@ -61,7 +67,20 @@ def solicitar_password_admin(pagina: ft.Page, callback):
             cerrar_dialogo()
             callback(admin)   # ← autorizado (dict con los datos del admin)
         else:
-            # Contraseña incorrecta: muestro error y dejo reintentar
+            # Contraseña incorrecta: muestro error y dejo reintentar (hasta MAX_INTENTOS)
+            nonlocal fallos
+            fallos += 1
+            if fallos >= MAX_INTENTOS:
+                cerrar_dialogo()
+                try:  # la bitácora nunca debe impedir el cierre
+                    from models.bitacoraModel import registrar
+                    registrar(id_usuario, "clave_admin_fallida", f"{MAX_INTENTOS} intentos fallidos")
+                except Exception:
+                    pass
+                if al_bloquear:
+                    al_bloquear()
+                callback(False)
+                return
             mensaje.value = "Contraseña de administrador incorrecta."
             mensaje.color = ft.Colors.RED
             campo_password.value = ""
