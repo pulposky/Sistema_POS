@@ -23,6 +23,14 @@ assert "Envío:" in con and "$6,000" in con.split("Envío:")[1].split("\n")[0]
 # El encabezado sale de la configuración del negocio, no del SENA
 assert "Mi Negocio" in con and "SENA" not in con.upper().replace("SENAEMPRESA", "")
 
+# Un nombre largo se envuelve: ninguna línea del encabezado pasa del ancho
+configModel._cache = {**configModel.DEFECTOS, "nombre_negocio": "Distribuidora de Papelería y Útiles " + "X" * 14}
+largo = _crear_texto_ticket(**base)
+encabezado = largo.split("-" * 32)[0].splitlines()
+assert all(len(l) <= 32 for l in encabezado), encabezado
+assert len([l for l in encabezado if l.strip()]) >= 3
+configModel._cache = dict(configModel.DEFECTOS)
+
 sin = _crear_texto_ticket(**base)
 assert "Envío" not in sin
 assert sin == _crear_texto_ticket(**base, envio=0, descuento=0)

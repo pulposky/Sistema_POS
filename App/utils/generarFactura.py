@@ -334,10 +334,7 @@ def _crear_texto_ticket(
     ]
     if es_copia:
         lineas.append(_centrar_ticket("COPIA"))
-    lineas.extend([
-        _centrar_ticket(negocio["nombre"]),
-    ])
-    for dato in (negocio["nit"] and f"NIT {negocio['nit']}", negocio["direccion"], negocio["telefono"]):
+    for dato in (negocio["nombre"], negocio["nit"] and f"NIT {negocio['nit']}", negocio["direccion"], negocio["telefono"]):
         if dato:
             lineas.extend(_centrar_ticket(l) for l in _envolver(dato))
     lineas.append(LINEA_TERMICA)

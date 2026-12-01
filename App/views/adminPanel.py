@@ -868,7 +868,9 @@ def admin_panel_view(contexto: Contexto) -> Seccion:
         }
         try:
             if logo_nuevo["ruta"]:
-                shutil.copyfile(logo_nuevo["ruta"], os.path.join(CARPETA_APP, "assets", "logo_negocio.png"))
+                destino_logo = os.path.join(CARPETA_APP, "assets", "logo_negocio.png")
+                if not (os.path.exists(destino_logo) and os.path.samefile(logo_nuevo["ruta"], destino_logo)):
+                    shutil.copyfile(logo_nuevo["ruta"], destino_logo)
                 valores["logo"] = "assets/logo_negocio.png"
                 logo_nuevo["ruta"] = None
             configModel.guardar(valores)
