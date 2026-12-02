@@ -411,14 +411,23 @@ def actualizar_descuento_producto(producto, nuevo_descuento):
     return producto
 
 
-def necesita_autorizacion_stock(producto, cantidad):
-    """True si vender `cantidad` (en la presentación de la línea) supera el stock y no está autorizada."""
-    if producto.get("sin_stock_autorizado"):
-        return False
+def necesita_autorizacion_stock(producto, cantidad, otras_unidades=0):
+    """True si las unidades de la línea (cantidad x factor) más las `otras_unidades` del mismo producto
+    pasan el stock y la línea no las tiene ya autorizadas (`unidades_autorizadas`)."""
     try:
-        return float(cantidad) * float(producto.get("factor") or 1) > float(producto.get("stock", 0))
+        propias = float(cantidad) * float(producto.get("factor") or 1)
+        return (propias + float(otras_unidades) > float(producto.get("stock", 0))
+                and propias > float(producto.get("unidades_autorizadas") or 0))
     except (TypeError, ValueError):
         return False
+
+
+def quitar_marca_stock_si_alcanza(linea, otras_unidades=0):
+    """Si la línea ya cabe en el stock, quita la autorización (no debe quedar bitácora falsa)."""
+    propias = float(linea.get("cantidad", 0)) * float(linea.get("factor") or 1)
+    if propias + float(otras_unidades) <= float(linea.get("stock", 0)):
+        for clave in ("sin_stock_autorizado", "unidades_autorizadas", "motivo", "id_autoriza_stock"):
+            linea.pop(clave, None)
 
 
 def necesita_autorizacion_descuento(usuario, porcentaje, linea):
@@ -648,12 +657,13 @@ def confirmar_factura(pago, productos, cliente, usuario):
                 bitacoraModel.registrar(
                     usuario.get("id_usuario"), "vender_sin_stock",
                     f"Venta #{id_factura}: {nombre} x{linea.get('cantidad')} (stock previo {linea.get('stock')})",
-                    id_autoriza=linea.get("id_autoriza"), motivo=linea.get("motivo"))
-            if linea.get("descuento_autorizado") and linea.get("id_autoriza") and linea.get("descuento"):
+                    id_autoriza=linea.get("id_autoriza_stock"), motivo=linea.get("motivo"))
+            tope = tope_descuento(usuario)
+            if tope is not None and float(linea.get("descuento") or 0) > tope:
                 bitacoraModel.registrar(
                     usuario.get("id_usuario"), "descuento",
                     f"Venta #{id_factura}: {nombre} al {float(linea['descuento']):g}%",
-                    id_autoriza=linea.get("id_autoriza"))
+                    id_autoriza=linea.get("id_autoriza_descuento"))
         impreso, ruta_pdf = imprimir_o_ofrecer_pdf(id_factura, usuario, ticket)
         if impreso:
             # El PDF se archiva siempre, como antes; sin abrirlo

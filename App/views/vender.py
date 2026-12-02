@@ -104,8 +104,10 @@ def vender(contexto: Contexto) -> Seccion:
             return ft.DataCell(ft.Text(str(producto.get("unidad", "UND"))))
 
         def al_cambiar(e):
-            ventas_controller.cambiar_presentacion(producto, int(e.control.value))
-            pintar()
+            def aplicar():
+                ventas_controller.cambiar_presentacion(producto, int(e.control.value))
+                pintar()
+            pedir_stock(producto, producto["cantidad"], int(e.control.value), aplicar)
 
         return ft.DataCell(ft.Dropdown(
             value=str(producto.get("factor", 1)),
@@ -119,29 +121,36 @@ def vender(contexto: Contexto) -> Seccion:
             pagina.run_task(enfocar_buscador)  # siguiente producto
         return celda_comun(pagina, producto, valor, aplicar, minimo_exclusivo, despues)
 
-    def pedir_stock(linea, cantidad, al_ok):
-        """Si `cantidad` pasa el stock pide autorización y motivo; si se cancela no llama a al_ok."""
-        if not ventas_controller.necesita_autorizacion_stock(linea, cantidad):
+    def otras_unidades(linea):
+        """Unidades (en mínima) del mismo producto en las demás líneas del carrito."""
+        clave = linea.get("id_producto") or linea.get("id")
+        return sum(float(p["cantidad"]) * float(p.get("factor") or 1) for p in espera.actual["productos"]
+                   if p is not linea and (p.get("id_producto") or p.get("id")) == clave)
+
+    def pedir_stock(linea, cantidad, factor, al_ok):
+        """Si pasa el stock pide autorización y motivo; si se cancela no llama a al_ok.
+        Sin pedirla, quita la marca anterior cuando ya cabe en el stock."""
+        otras = otras_unidades(linea)
+        candidata = dict(linea, factor=factor)
+        if not ventas_controller.necesita_autorizacion_stock(candidata, cantidad, otras):
             al_ok()
+            ventas_controller.quitar_marca_stock_si_alcanza(linea, otras)
             return
 
         def autorizado(admin, motivo):
-            linea.update(sin_stock_autorizado=True, motivo=motivo,
-                         id_autoriza=admin.get("id_usuario") if admin else None)
+            linea.update(sin_stock_autorizado=True, motivo=motivo, unidades_autorizadas=float(cantidad) * factor,
+                         id_autoriza_stock=admin.get("id_usuario") if admin else None)
             al_ok()
 
         contexto.exigir("vender_sin_stock", autorizado, motivo=True,
-                        detalle=f"{linea.get('nombre')} x{cantidad}",
-                        extra=ft.Text(f"{linea.get('nombre')}: stock {linea.get('stock')}, vende {cantidad}."))
+                        extra=ft.Text(f"{linea.get('nombre')}: stock {linea.get('stock')}, "
+                                      f"vende {float(cantidad) * factor + otras:g}."))
 
     def cambiar_cantidad(linea, nueva):
         def aplicar():
             ventas_controller.actualizar_cantidad_producto(linea, nueva)
             pintar()
-        if nueva > float(linea.get("cantidad", 0)):
-            pedir_stock(linea, nueva, aplicar)
-        else:
-            ventas_controller.actualizar_cantidad_producto(linea, nueva)
+        pedir_stock(linea, nueva, float(linea.get("factor") or 1), aplicar)
 
     def cambiar_descuento(linea, nuevo):
         nuevo = max(0, min(100, nuevo))
@@ -150,7 +159,7 @@ def vender(contexto: Contexto) -> Seccion:
             return
 
         def autorizado(admin, _):
-            linea.update(descuento_autorizado=nuevo, id_autoriza=admin.get("id_usuario") if admin else None)
+            linea.update(descuento_autorizado=nuevo, id_autoriza_descuento=admin.get("id_usuario") if admin else None)
             ventas_controller.actualizar_descuento_producto(linea, nuevo)
             pintar()
 
@@ -213,7 +222,7 @@ def vender(contexto: Contexto) -> Seccion:
         productos = espera.actual["productos"]
         id_producto = producto.get("id_producto") or producto.get("id")
         # La cantidad cuenta lo que ya hay de ese producto en el carrito
-        total = float(producto.get("cantidad", 1)) + sum(
+        otras = sum(
             float(p["cantidad"]) * float(p.get("factor") or 1) for p in productos
             if (p.get("id_producto") or p.get("id")) == id_producto)
 
@@ -221,13 +230,14 @@ def vender(contexto: Contexto) -> Seccion:
             ventas_controller.agregar_producto_a_venta(productos, producto).update(marca or {})
             pintar()
 
-        if not ventas_controller.necesita_autorizacion_stock(producto, total):
+        total = float(producto.get("cantidad", 1)) + otras
+        if not ventas_controller.necesita_autorizacion_stock(producto, producto.get("cantidad", 1), otras):
             agregar()
             return
 
         def autorizado(admin, motivo):
-            agregar(dict(sin_stock_autorizado=True, motivo=motivo,
-                         id_autoriza=admin.get("id_usuario") if admin else None))
+            agregar(dict(sin_stock_autorizado=True, motivo=motivo, unidades_autorizadas=float(producto.get("cantidad", 1)),
+                         id_autoriza_stock=admin.get("id_usuario") if admin else None))
 
         contexto.exigir("vender_sin_stock", autorizado, motivo=True,
                         extra=ft.Text(f"{producto.get('nombre')}: stock {producto.get('stock')}, vende {total:g}."))

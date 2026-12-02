@@ -104,7 +104,9 @@ assert vc.numero_valido("0", 0) is None and vc.numero_valido("-2", 0) is None
 # Autorización de stock: con factor 10, 1 caja y stock 9 pide; con stock 10 o ya autorizada no
 assert vc.necesita_autorizacion_stock({"stock": 9, "factor": 10}, 1) is True
 assert vc.necesita_autorizacion_stock({"stock": 10, "factor": 10}, 1) is False
-assert vc.necesita_autorizacion_stock({"stock": 9, "factor": 10, "sin_stock_autorizado": True}, 1) is False
+assert vc.necesita_autorizacion_stock({"stock": 9, "factor": 10, "unidades_autorizadas": 10}, 1) is False
+assert vc.necesita_autorizacion_stock({"stock": 9, "factor": 10, "unidades_autorizadas": 10}, 2) is True  # sube: repide
+assert vc.necesita_autorizacion_stock({"stock": 5}, 3, 3) is True  # cuenta otras líneas del producto
 
 # Descuento con tope: 10 % de tope (cajero) y sin tope (admin)
 cajero = {"rol": "Cajero", "permisos": {"descuentos": 10}}
@@ -207,4 +209,78 @@ assert tecla("F2")
 pagos[-1][1]({"metodo_pago": "Efectivo", "dinero_recibido": 1000, "cambio": 0})
 assert not tabla.rows and "no se pudo generar el PDF" in avisos()[-1], avisos()[-1]
 assert sec.puede_salir() == "Tienes 1 ventas en espera."
+
+# ---------------- Autorización de stock y descuento en la pantalla ----------------
+vc.confirmar_factura = confirmar_real
+pedidos = []   # lo que se pidió: (permiso, motivo)
+respuesta = {"admin": {"id_usuario": 9}, "motivo": "cliente fiel", "acepta": True}
+def exigir_falso(permiso, al_autorizar, motivo=False, **kw):
+    pedidos.append(permiso)
+    if respuesta["acepta"]:
+        al_autorizar(respuesta["admin"], respuesta["motivo"] if motivo else None)
+escaso = {"id_producto": 2, "codigo": "880", "nombre": "Escaso", "precio": 100, "stock": 5, "unidad": "UND", "descuento": 0}
+vista.buscar_productos_bd = lambda t: [escaso]
+vc.obtener_presentaciones = lambda idp: [{"nombre": "Caja x10", "factor": 10}]
+cajero = {"nombre": "Caja", "usuario": "c", "id_usuario": 1, "rol": "Cajero", "permisos": {"descuentos": 10}}
+pag2 = Pagina()
+_creadas = []
+_Espera = vista.DocumentosEnEspera
+vista.DocumentosEnEspera = lambda *a: _creadas.append(_Espera(*a)) or _creadas[-1]
+sec2 = vista.vender(Contexto(pag2, cajero, lambda *a, **k: None, None, exigir=exigir_falso))
+vista_espera = lambda: _creadas[-1]
+tabla2 = sec2.contenido.controls[0].controls[3].content.controls[0].controls[0]
+buscador2 = sec2.contenido.controls[0].controls[0].controls[0]
+buscador2.value = "880"; buscador2.on_submit(None)
+linea2 = lambda: tabla2.rows[0]
+cant2 = lambda: tabla2.rows[0].cells[2].content
+desc2 = lambda: tabla2.rows[0].cells[5].content
+def poner(campo, valor):
+    campo.value = valor; campo.on_submit(None)
+def linea_actual():
+    return vista_espera().actual["productos"][0]
+
+# stock 5: vender 5 no pide; 6 sí
+assert pedidos == []
+poner(cant2(), "5"); assert pedidos == []
+poner(cant2(), "6"); assert pedidos == ["vender_sin_stock"]
+l = linea_actual()
+assert l["sin_stock_autorizado"] and l["unidades_autorizadas"] == 6 and l["motivo"] == "cliente fiel" and l["id_autoriza_stock"] == 9
+
+# test_subir_cantidad_tras_autorizar_repide: 6 -> 7 vuelve a pedir; 6 -> 6 o menos no
+pedidos.clear(); poner(cant2(), "7"); assert pedidos == ["vender_sin_stock"] and linea_actual()["unidades_autorizadas"] == 7
+pedidos.clear(); poner(cant2(), "6"); assert pedidos == [] and linea_actual()["sin_stock_autorizado"]
+
+# test_bajar_cantidad_quita_marca: al caber en el stock se quita la marca
+poner(cant2(), "4")
+l = linea_actual()
+assert pedidos == [] and "sin_stock_autorizado" not in l and "unidades_autorizadas" not in l and "id_autoriza_stock" not in l
+
+# test_cambio_presentacion_repide: 1 caja x10 = 10 unidades > 5; cancelado, no cambia
+respuesta["acepta"] = False
+presentacion = lambda: tabla2.rows[0].cells[3].content
+presentacion().value = "10"; presentacion().on_select(type("E", (), {"control": presentacion()})())
+assert pedidos == ["vender_sin_stock"] and linea_actual()["factor"] == 1
+respuesta["acepta"] = True
+pedidos.clear(); presentacion().value = "10"; presentacion().on_select(type("E", (), {"control": presentacion()})())
+assert linea_actual()["factor"] == 10 and linea_actual()["unidades_autorizadas"] == 40
+
+# Descuento: dentro del tope (10 %) no pide; por encima pide admin; ya autorizado no repite
+pedidos.clear(); poner(desc2(), "10"); assert pedidos == []
+poner(desc2(), "15"); assert pedidos == ["admin"] and linea_actual()["id_autoriza_descuento"] == 9
+pedidos.clear(); poner(desc2(), "12"); assert pedidos == []
+
+# Bitácora tras el commit (bitácora falsa)
+anotadas = []
+vc.bitacoraModel.registrar = lambda *a, **k: anotadas.append((a[1], k.get("id_autoriza"), k.get("motivo")))
+vc.guardar_factura = lambda datos, productos: 30
+vc.imprimir_factura_datos = lambda **_: True
+vc.generar_factura_pdf = pdf_real
+vc.confirmar_factura({"metodo_pago": "Efectivo", "dinero_recibido": 0, "cambio": 0}, [linea_actual()], None, cajero)
+# test_bitacora_sin_stock_registra y descuento 12 % > tope 10: ambas, cada una con su admin
+assert ("vender_sin_stock", 9, "cliente fiel") in anotadas and ("descuento", 9, None) in anotadas, anotadas
+# test_bitacora_descuento_solo_sobre_tope: bajado a 8 % ya no se anota
+anotadas.clear()
+l = dict(linea_actual(), descuento=8)
+vc.confirmar_factura({"metodo_pago": "Efectivo", "dinero_recibido": 0, "cambio": 0}, [l], None, cajero)
+assert [a for a in anotadas if a[0] == "descuento"] == []
 print("OK")
