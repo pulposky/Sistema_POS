@@ -119,6 +119,44 @@ def vender(contexto: Contexto) -> Seccion:
             pagina.run_task(enfocar_buscador)  # siguiente producto
         return celda_comun(pagina, producto, valor, aplicar, minimo_exclusivo, despues)
 
+    def pedir_stock(linea, cantidad, al_ok):
+        """Si `cantidad` pasa el stock pide autorización y motivo; si se cancela no llama a al_ok."""
+        if not ventas_controller.necesita_autorizacion_stock(linea, cantidad):
+            al_ok()
+            return
+
+        def autorizado(admin, motivo):
+            linea.update(sin_stock_autorizado=True, motivo=motivo,
+                         id_autoriza=admin.get("id_usuario") if admin else None)
+            al_ok()
+
+        contexto.exigir("vender_sin_stock", autorizado, motivo=True,
+                        detalle=f"{linea.get('nombre')} x{cantidad}",
+                        extra=ft.Text(f"{linea.get('nombre')}: stock {linea.get('stock')}, vende {cantidad}."))
+
+    def cambiar_cantidad(linea, nueva):
+        def aplicar():
+            ventas_controller.actualizar_cantidad_producto(linea, nueva)
+            pintar()
+        if nueva > float(linea.get("cantidad", 0)):
+            pedir_stock(linea, nueva, aplicar)
+        else:
+            ventas_controller.actualizar_cantidad_producto(linea, nueva)
+
+    def cambiar_descuento(linea, nuevo):
+        nuevo = max(0, min(100, nuevo))
+        if not ventas_controller.necesita_autorizacion_descuento(usuario, nuevo, linea):
+            ventas_controller.actualizar_descuento_producto(linea, nuevo)
+            return
+
+        def autorizado(admin, _):
+            linea.update(descuento_autorizado=nuevo, id_autoriza=admin.get("id_usuario") if admin else None)
+            ventas_controller.actualizar_descuento_producto(linea, nuevo)
+            pintar()
+
+        # Por encima del tope siempre decide un admin (con "descuentos" el cajero se autorizaría solo).
+        contexto.exigir("admin", autorizado, detalle=f"{linea.get('nombre')} al {nuevo:g}%")
+
     def celda_acciones(producto, indice):
         controles = []
         restante = ventas_controller.obtener_stock_restante(producto)
@@ -142,11 +180,11 @@ def vender(contexto: Contexto) -> Seccion:
                 ft.DataCell(ft.Text(str(p.get("codigo") or p.get("id", "-")))),
                 ft.DataCell(ft.Text(p.get("nombre", "Sin nombre"))),
                 celda_editable(p, ventas_controller.formatear_cantidad(p["cantidad"]),
-                               ventas_controller.actualizar_cantidad_producto, 0),
+                               cambiar_cantidad, 0),
                 celda_presentacion(p),
                 celda_precio(p),
                 celda_editable(p, f"{float(p.get('descuento', 0)):g}",
-                               ventas_controller.actualizar_descuento_producto, None),
+                               cambiar_descuento, None),
                 ft.DataCell(ft.Text(f"${p.get('subtotal', 0):,.2f}")),
                 celda_acciones(p, i),
             ])
@@ -172,8 +210,27 @@ def vender(contexto: Contexto) -> Seccion:
 
     # ---------------- LÍNEAS ----------------
     def agregar_producto(producto):
-        ventas_controller.agregar_producto_a_venta(espera.actual["productos"], producto)
-        pintar()
+        productos = espera.actual["productos"]
+        id_producto = producto.get("id_producto") or producto.get("id")
+        # La cantidad cuenta lo que ya hay de ese producto en el carrito
+        total = float(producto.get("cantidad", 1)) + sum(
+            float(p["cantidad"]) * float(p.get("factor") or 1) for p in productos
+            if (p.get("id_producto") or p.get("id")) == id_producto)
+
+        def agregar(marca=None):
+            ventas_controller.agregar_producto_a_venta(productos, producto).update(marca or {})
+            pintar()
+
+        if not ventas_controller.necesita_autorizacion_stock(producto, total):
+            agregar()
+            return
+
+        def autorizado(admin, motivo):
+            agregar(dict(sin_stock_autorizado=True, motivo=motivo,
+                         id_autoriza=admin.get("id_usuario") if admin else None))
+
+        contexto.exigir("vender_sin_stock", autorizado, motivo=True,
+                        extra=ft.Text(f"{producto.get('nombre')}: stock {producto.get('stock')}, vende {total:g}."))
 
     def quitar_linea(indice):
         ventas_controller.quitar_producto_de_venta(espera.actual["productos"], indice)

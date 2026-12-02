@@ -16,8 +16,8 @@ class CursorFalso:
         if 'INSERT INTO detalle_venta' in sql:
             self.bd.detalles.append(params)
         elif sql.lstrip().startswith('UPDATE producto SET stock'):
-            cant, idp, _ = params
-            ok = self.bd.stock[idp] >= cant
+            cant, idp = params[:2]
+            ok = len(params) == 2 or self.bd.stock[idp] >= cant  # 2 parámetros: sin tope de stock
             if ok:
                 self.bd.stock[idp] -= cant
             self.rowcount = int(ok)
@@ -92,4 +92,20 @@ assert fila['precio'] == 4500 and fila['unidad'] == 'UND'
 assert vc.armar_presentaciones('UND', [{'nombre': 'Caja x100', 'factor': 100}]) == [
     {'nombre': 'UND', 'factor': 1}, {'nombre': 'Caja x100', 'factor': 100}]
 assert vc.armar_presentaciones('UND', [{'nombre': 'Unidad', 'factor': 1}, {'nombre': 'Par', 'factor': 2}])[0]['nombre'] == 'Unidad'
-print('OK: 10 casos')
+
+# Línea autorizada sin stock: stock 2, vende 5 -> queda en -3 y se confirma.
+bd = BDFalsa({1: 2})
+assert correr(bd, {}, [dict(linea(1, 5), sin_stock_autorizado=True)]) == 1 and bd.stock[1] == -3 and bd.confirmada
+
+# Autorizada + otra normal sin stock: rollback; el stock de las dos queda como estaba.
+# (La BD falsa no revierte sola: se compara con lo que había antes de la venta no confirmada.)
+class BDConRollback(BDFalsa):
+    def __init__(self, stock):
+        super().__init__(stock)
+        self.antes = dict(stock)
+    def rollback(self):
+        self.stock = dict(self.antes)
+bd = BDConRollback({1: 2, 2: 1})
+assert correr(bd, {}, [dict(linea(1, 5), sin_stock_autorizado=True), linea(2, 3)]) is None
+assert not bd.confirmada and bd.stock == {1: 2, 2: 1}
+print('OK: 12 casos')

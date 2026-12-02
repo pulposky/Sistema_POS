@@ -740,11 +740,18 @@ def guardar_factura(factura_datos, detalles):
             # DESCONTAR STOCK
             # --------------------------------
             # Descuento atómico: si no alcanza, no afecta filas y se cancela toda la venta.
-            cursor.execute(
-                "UPDATE producto SET stock = stock - %s "
-                "WHERE id_producto = %s AND stock >= %s",
-                (cantidad_unidades, id_producto, cantidad_unidades)
-            )
+            if detalle.get("sin_stock_autorizado"):
+                # Autorizada por un admin: puede dejar el stock en negativo.
+                cursor.execute(
+                    "UPDATE producto SET stock = stock - %s WHERE id_producto = %s",
+                    (cantidad_unidades, id_producto)
+                )
+            else:
+                cursor.execute(
+                    "UPDATE producto SET stock = stock - %s "
+                    "WHERE id_producto = %s AND stock >= %s",
+                    (cantidad_unidades, id_producto, cantidad_unidades)
+                )
             if cursor.rowcount == 0:
                 raise ValueError(f"No hay stock suficiente de '{detalle.get('nombre') or id_producto}'")
 

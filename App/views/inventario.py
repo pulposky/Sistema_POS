@@ -50,7 +50,7 @@ def inventario(contexto: Contexto) -> Seccion:
                     *[ft.DataCell(ft.Text(formatear_cantidad(producto.get(k, 0))))
                       for k in ("entradas", "compras", "ventas", "remisiones")],
                     ft.DataCell(ft.Text(formatear_cantidad(stock), weight="bold",
-                                        color=COLOR_BORRAR if stock < 0 else COLOR_COBRAR)),
+                                        color=COLOR_BORRAR if stock <= 0 else COLOR_COBRAR)),
                     ft.DataCell(ft.Text(str(producto.get("unidad", "UND")))),
                 ]))
             pagina.update()

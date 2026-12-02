@@ -101,6 +101,19 @@ for malo in ("nan", "inf", "-inf", "NaN", "abc", "", None):
     assert vc.numero_valido(malo, None) is None, malo
 assert vc.numero_valido("0", 0) is None and vc.numero_valido("-2", 0) is None
 
+# Autorización de stock: con factor 10, 1 caja y stock 9 pide; con stock 10 o ya autorizada no
+assert vc.necesita_autorizacion_stock({"stock": 9, "factor": 10}, 1) is True
+assert vc.necesita_autorizacion_stock({"stock": 10, "factor": 10}, 1) is False
+assert vc.necesita_autorizacion_stock({"stock": 9, "factor": 10, "sin_stock_autorizado": True}, 1) is False
+
+# Descuento con tope: 10 % de tope (cajero) y sin tope (admin)
+cajero = {"rol": "Cajero", "permisos": {"descuentos": 10}}
+assert vc.necesita_autorizacion_descuento(cajero, 10, {}) is False  # bajo/en el tope
+assert vc.necesita_autorizacion_descuento(cajero, 15, {}) is True   # sobre el tope
+assert vc.necesita_autorizacion_descuento(cajero, 15, {"descuento_autorizado": 15}) is False  # ya autorizado
+assert vc.necesita_autorizacion_descuento(cajero, 20, {"descuento_autorizado": 15}) is True   # sube más
+assert vc.necesita_autorizacion_descuento({"rol": "Administrador"}, 90, {}) is False
+
 confirmar_real = vc.confirmar_factura
 
 # ---------------- Pantalla Vender con página falsa (sin BD ni impresora) ----------------
