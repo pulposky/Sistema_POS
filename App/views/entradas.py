@@ -124,7 +124,8 @@ def entradas_view(contexto: Contexto) -> Seccion:
         Cuando el usuario selecciona un producto, se llama a agregar_producto().
         mostrar_precio=False porque las entradas no manejan precios.
         """
-        dialogo = buscar_producto_view(pagina, agregar_producto, mostrar_precio=False)
+        dialogo = buscar_producto_view(pagina, agregar_producto, mostrar_precio=False,
+                                       usuario=usuario, exigir=contexto.exigir)
         # Esta versión de Flet abre diálogos desde overlay, igual que
         # Compras, Ventas y Remisiones del proyecto.
         pagina.overlay.append(dialogo)

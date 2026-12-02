@@ -5,7 +5,7 @@ Tres estados dentro de la misma sección:
   - Lista con filtros (F5 recarga, F2 informe Excel). Tocar una fila abre el documento.
   - Solo lectura: total guardado (con envío y cupón en ventas web) y los botones
     Reimprimir (ventas), Editar y Anular. No hay botón de cobrar.
-  - Edición: el facturador necesita la clave de un administrador (`contexto.pedir_admin`).
+  - Anular, editar y reimprimir piden el permiso o la clave de un administrador (`contexto.exigir`).
     Las ventas de pedidos web no se editan.
 """
 
@@ -16,15 +16,14 @@ import flet as ft
 from controllers import ventasController as ventas_controller
 from controllers.actualizarDocumentosController import actualizar_documento, cargar_documento
 from controllers.facturasController import (
-    acciones_permitidas, anular_documento, anular_requiere_admin, filtrar_documentos, listar_documentos, vista_documento,
+    acciones_permitidas, anular_documento, filtrar_documentos, listar_documentos, vista_documento,
 )
-from ui.componentes import aviso, aviso_pdf, boton_accion, confirmar
+from ui.componentes import aviso, aviso_pdf, boton_accion
 from ui.shell import Seccion, Contexto
 from utils.InformeExcel import crear_informe_tabla
 from utils.buscarCliente import buscar_cliente_view
 from utils.buscarProducto import buscar_producto_view
 from utils.buscarProveedor import buscar_proveedor_view
-from utils.roles import es_administrador
 from utils.tablaDocumentos import pintar_documentos
 
 _COLUMNAS_NORMAL = ["Tipo", "Número", "Fecha", "Cliente/Proveedor", "Usuario", "Total", "Productos", "Notas"]
@@ -188,7 +187,7 @@ def facturas(contexto: Contexto) -> Seccion:
             resumen.append(ft.Text(f"Total: {_dinero(doc['total'])}", size=18, weight="bold"))
 
         editar = boton_accion("Editar", ft.Icons.EDIT, lambda _: pedir_edicion(), "E")
-        reimprimir = boton_accion("Reimprimir", ft.Icons.PRINT, lambda _: reimprimir_doc())
+        reimprimir = boton_accion("Reimprimir", ft.Icons.PRINT, lambda _: pedir_reimpresion())
         anular = boton_accion("Anular", ft.Icons.BLOCK, lambda _: pedir_anulacion(), tipo="borrar")
         editar.disabled = not permitido["editar"]
         reimprimir.visible = tipo == "VENTA"
@@ -220,6 +219,11 @@ def facturas(contexto: Contexto) -> Seccion:
             *resumen,
         ], expand=True, spacing=8)), "detalle")
 
+    def pedir_reimpresion():
+        doc = estado["doc"]
+        contexto.exigir("reimprimir", lambda admin, _: reimprimir_doc(), accion="reimprimir",
+                        detalle=f"VENTA #{doc['numero']}")
+
     def reimprimir_doc():
         doc = estado["doc"]
         try:
@@ -239,35 +243,42 @@ def facturas(contexto: Contexto) -> Seccion:
         if not acciones_permitidas(doc)["anular"]:
             aviso(pagina, "Las ventas de pedidos web no se anulan desde el POS.", "error")
             return
+        es_venta = doc["tipo"] == "VENTA"
+        casillas = [ft.Checkbox(label=p.get("nombre", "Sin nombre"), value=True, data=p.get("id"))
+                    for p in doc["lineas"]]
+        por_producto = ft.Column(casillas, visible=False)
+        opcion = ft.RadioGroup(value="todo", content=ft.Column([
+            ft.Radio(value="todo", label="Devolver todo al inventario: el producto volvió en buen estado"),
+            ft.Radio(value="nada", label="No devolver: el producto no volvió o está dañado"),
+            ft.Radio(value="elegir", label="Elegir por producto"),
+        ]), on_change=lambda e: (setattr(por_producto, "visible", e.control.value == "elegir"), pagina.update()))
 
-        def responder(si):
-            if not si:
-                return
+        def a_devolver():
+            if opcion.value == "nada":
+                return []
+            return [c.data for c in casillas if opcion.value == "todo" or c.value]
+
+        def anular(admin, motivo):
             try:
-                ok = anular_documento(doc["tipo"], doc["numero"])
+                anular_documento(doc["tipo"], doc["numero"], usuario, admin, motivo,
+                                 a_devolver() if es_venta else None)
+                aviso(pagina, "Documento anulado.", "exito")
+            except (PermissionError, ValueError, RuntimeError) as err:
+                aviso(pagina, str(err), "error")
             except Exception as err:
                 print(f"Error al anular {doc['tipo']} {doc['numero']}: {err}")
-                ok = False
-            aviso(pagina, "Documento anulado." if ok else "No se pudo anular el documento.",
-                  "exito" if ok else "error")
+                aviso(pagina, "No se pudo anular el documento.", "error")
             abrir(doc["tipo"], doc["numero"])
 
-        def preguntar():
-            confirmar(pagina, f"¿Anular el documento #{doc['numero']}?", responder)
-
-        if contexto.admin or not anular_requiere_admin(usuario.get("rol")):
-            preguntar()
-        else:  # facturador: clave de administrador antes de confirmar
-            contexto.pedir_admin(lambda _a: preguntar())
+        contexto.exigir("anular_editar", anular, motivo=True,
+                        extra=ft.Column([opcion, por_producto], tight=True) if es_venta else None)
 
     def pedir_edicion():
         doc = estado["doc"]
         if not acciones_permitidas(doc)["editar"]:
             return
-        if contexto.admin or es_administrador(usuario.get("rol")):
-            editar(doc["tipo"], doc["numero"])
-        else:  # clave mal puesta o cancelada: el diálogo avisa y esto sigue en solo lectura
-            contexto.pedir_admin(lambda admin: editar(doc["tipo"], doc["numero"]))
+        contexto.exigir("anular_editar", lambda admin, _: editar(doc["tipo"], doc["numero"]),
+                        accion="editar_factura", detalle=f"{doc['tipo']} #{doc['numero']}")
 
     # ================== EDICIÓN ==================
     def editar(tipo, numero):
@@ -412,7 +423,8 @@ def facturas(contexto: Contexto) -> Seccion:
             ft.Row([metodo_pago, recibido, cambio, tipo_remision], wrap=True),
             notas,
             ft.Row([ft.Button("Agregar producto", icon=ft.Icons.ADD, on_click=lambda _: abrir_dialogo(
-                        buscar_producto_view(pagina, agregar, mostrar_precio=tipo != "REMISION"))),
+                        buscar_producto_view(pagina, agregar, mostrar_precio=tipo != "REMISION",
+                                             usuario=usuario, exigir=contexto.exigir))),
                     ft.Button("Guardar actualización", icon=ft.Icons.SAVE, on_click=guardar), total]),
             ft.Column([ft.Row([tabla_lineas], scroll=ft.ScrollMode.AUTO)], expand=True, scroll=ft.ScrollMode.AUTO),
         ], expand=True, spacing=12, scroll=ft.ScrollMode.AUTO)), "edicion")

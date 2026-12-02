@@ -123,7 +123,7 @@ abono = {"id_producto": 1, "codigo": "770", "nombre": "Abono", "precio": 1000, "
 vista.buscar_productos_bd = lambda t: [abono]
 vc.obtener_presentaciones = lambda idp: []
 pagos = []  # (total, callback) de cada diálogo de pago abierto
-vista.metodo_pago_view = lambda pag, total, cb: pagos.append((total, cb)) or ft.AlertDialog()
+vista.metodo_pago_view = lambda pag, total, cb, **kw: pagos.append((total, cb)) or ft.AlertDialog()
 guardadas = []
 vc.confirmar_factura = lambda **kw: guardadas.append(kw) or {"id_factura": len(guardadas), "ruta_pdf": None, "impreso": True}
 

@@ -1,6 +1,7 @@
 import math
 
 import flet as ft
+from models import bitacoraModel
 from models.ventasModel import buscar_producto, actualizar_producto
 from utils.notificaciones import mostrar_notificacion
 from controllers import ventasController as ventas_controller
@@ -31,7 +32,8 @@ from controllers import ventasController as ventas_controller
 # =========================================================
 # VISTA PARA BUSCAR Y SELECCIONAR PRODUCTOS
 # =========================================================
-def buscar_producto_view(pagina: ft.Page, agregar_producto_a_tabla, mostrar_precio=True, texto_inicial=""):
+def buscar_producto_view(pagina: ft.Page, agregar_producto_a_tabla, mostrar_precio=True, texto_inicial="",
+                         usuario=None, exigir=None):
     """
     Crea el diálogo de búsqueda de productos.
 
@@ -43,6 +45,9 @@ def buscar_producto_view(pagina: ft.Page, agregar_producto_a_tabla, mostrar_prec
         mostrar_precio (bool): Si True, muestra el precio en los resultados
             y en los detalles del producto. Si False, solo muestra unidad
             (usado en vistas donde no se necesitan precios).
+        usuario (dict | None): quien busca; para la bitácora de cambios de precio o stock.
+        exigir (callable | None): `ctx.exigir`. Sin él no aparece "Editar producto"; con él,
+            editar pide el permiso editar_productos o la clave de un administrador.
 
     Retorna:
         ft.AlertDialog: Componente de diálogo listo para mostrarse en vender.py.
@@ -72,6 +77,9 @@ def buscar_producto_view(pagina: ft.Page, agregar_producto_a_tabla, mostrar_prec
 
     # Evita agregar el mismo producto dos veces
     producto_confirmado = False
+
+    # Administrador que autorizó editar (None si el usuario tenía el permiso)
+    autorizo = None
 
     # -------- CONTROLES --------
 
@@ -213,9 +221,11 @@ def buscar_producto_view(pagina: ft.Page, agregar_producto_a_tabla, mostrar_prec
                           },
                           animation_duration=150,
                       ),
-                      on_click=lambda _: mostrar_formulario_edicion()),
+                      on_click=lambda _: pedir_edicion()),
         ], visible=False, spacing=10, alignment=ft.MainAxisAlignment.CENTER,
     )
+
+    botones_opciones.controls[1].visible = exigir is not None  # "Editar" solo si hay cómo pedir permiso
 
     # Botones de edición: "Confirmar ✓" o "Cancelar ✗"
     botones_edicion = ft.Row(
@@ -546,6 +556,13 @@ def buscar_producto_view(pagina: ft.Page, agregar_producto_a_tabla, mostrar_prec
         botones_opciones.visible = True
         pagina.update()
 
+    def pedir_edicion():
+        def autorizado(admin, _):
+            nonlocal autorizo
+            autorizo = admin
+            mostrar_formulario_edicion()
+        exigir("editar_productos", autorizado)
+
     def mostrar_formulario_edicion():
         """
         Muestra el formulario editable con los datos del producto,
@@ -575,6 +592,15 @@ def buscar_producto_view(pagina: ft.Page, agregar_producto_a_tabla, mostrar_prec
         """Coloca el foco en un campo de texto de forma asíncrona."""
         await campo.focus()
 
+    def _registrar_cambio(antes, despues):
+        """Bitácora cambiar_precio si cambió el precio o el stock (nunca lanza)."""
+        if not usuario or all(float(antes.get(k) or 0) == despues[k] for k in ("precio", "stock")):
+            return
+        detalle = (f"{despues['nombre']}: precio {antes.get('precio')} -> {despues['precio']}, "
+                   f"stock {antes.get('stock')} -> {despues['stock']}")
+        bitacoraModel.registrar(usuario.get("id_usuario"), "cambiar_precio", detalle,
+                                id_autoriza=(autorizo or {}).get("id_usuario"))
+
     def confirmar_producto_editado():
         """
         Valida y guarda los cambios editados del producto en la base de datos.
@@ -598,6 +624,7 @@ def buscar_producto_view(pagina: ft.Page, agregar_producto_a_tabla, mostrar_prec
 
             # Guardo los cambios en la base de datos
             actualizar_producto(producto_datos_editables)
+            _registrar_cambio(producto_seleccionado, producto_datos_editables)
             producto_seleccionado = producto_datos_editables.copy()
             mostrar_notificacion(pagina, "Producto actualizado correctamente.")
             mostrar_cantidad()

@@ -575,62 +575,42 @@ def obtener_producto_por_id(id_producto):
 # ANULAR FACTURA
 # =====================================================
 
-def eliminar_factura(id_venta):
+def eliminar_factura(id_venta, devolver=None, id_turno_anula=None):
     """
-    Anula una factura cambiando su estado a 'ANULADA'.
-    NO elimina físicamente el registro de la base de datos,
-    solo cambia su estado para mantener el historial de auditoría.
+    Anula una factura (estado 'ANULADA', no la borra) y, en la misma transacción,
+    devuelve al stock lo vendido de cada producto cuyo id esté en `devolver`.
 
     Parámetros:
         id_venta (int): ID de la factura a anular.
+        devolver (list[int] | None): ids de producto cuya línea vuelve al inventario.
+        id_turno_anula (int | None): turno de caja en el que se anula.
 
     Retorna:
-        bool: True si se anuló correctamente, False si ocurrió un error.
+        bool: True si se anuló correctamente, False si falló o ya estaba anulada.
     """
-
-    # Conecta a la base de datos
     conexion = conectar()
-
-    # Crea cursor estándar para UPDATE
     cursor = conexion.cursor()
-
-    # Bloque try/except para manejar errores y hacer rollback si falla
     try:
-
-        # Consulta SQL que cambia el estado de la factura a 'ANULADA'
-        # Es un UPDATE, no un DELETE, para preservar el registro histórico
-        sql = """
-            UPDATE venta
-            SET estado = 'ANULADA'
-            WHERE id_venta = %s
-        """
-
-        # Ejecuta el UPDATE con el ID de la factura
-        cursor.execute(sql, (id_venta,))
-
-        # Confirma la transacción para persistir el cambio de estado
+        cursor.execute(
+            "UPDATE venta SET estado = 'ANULADA', fecha_anulacion = NOW(), anulada_en_turno = %s "
+            "WHERE id_venta = %s AND estado = 'ACTIVA'", (id_turno_anula, id_venta))
+        if cursor.rowcount != 1:
+            raise ValueError("la venta no está activa")
+        for id_producto in devolver or []:
+            # detalle_venta.cantidad ya está en unidad mínima, igual que producto.stock
+            cursor.execute(
+                "UPDATE producto SET stock = stock + (SELECT COALESCE(SUM(cantidad), 0) FROM detalle_venta "
+                "WHERE id_venta = %s AND id_producto = %s) WHERE id_producto = %s",
+                (id_venta, id_producto, id_producto))
         conexion.commit()
-
-        # Libera recursos
         cursor.close()
         conexion.close()
-
-        # Retorna True indicando éxito
         return True
-
     except Exception as e:
-        # Si ocurre cualquier error, revierte todos los cambios de la transacción
-        # para mantener la integridad de la base de datos
         conexion.rollback()
-
-        # Libera recursos incluso en caso de error
         cursor.close()
         conexion.close()
-
-        # Imprime el error en consola para depuración
         print(f"Error al anular factura: {e}")
-
-        # Retorna False indicando que la operación falló
         return False
 
 

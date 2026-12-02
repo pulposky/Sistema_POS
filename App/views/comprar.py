@@ -135,7 +135,7 @@ def compras_view(contexto: Contexto) -> Seccion:
     def buscar_producto():
         if consulta:
             return aviso(pagina, "Estás consultando una compra: vuelve a la compra actual (F4).", "info")
-        _abrir_dialogo(pagina, buscar_producto_view(pagina, agregar_producto))
+        _abrir_dialogo(pagina, buscar_producto_view(pagina, agregar_producto, usuario=usuario, exigir=contexto.exigir))
 
     def seleccionar_proveedor(proveedor):
         espera.actual["proveedor"] = proveedor

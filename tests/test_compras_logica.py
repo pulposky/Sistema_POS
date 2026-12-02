@@ -21,7 +21,7 @@ class Pagina:
 
 abono = {"id": 1, "nombre": "Abono", "precio": 1000, "unidad": "UND", "cantidad": 1}
 prov = {"id_proveedor": 4, "nombre": "Agro SA", "nit": "9"}
-vista.buscar_producto_view = lambda pag, cb: cb(dict(abono)) or ft.AlertDialog()
+vista.buscar_producto_view = lambda pag, cb, **kw: cb(dict(abono)) or ft.AlertDialog()
 vista.buscar_proveedor_view = lambda pag, cb: cb(prov) or ft.AlertDialog()
 pagos = []
 vista.metodo_pago_view = lambda pag, total, cb: pagos.append((total, cb)) or ft.AlertDialog()

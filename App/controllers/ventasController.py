@@ -39,7 +39,7 @@ from models.ventasModel import (
     entregar_pedido,
     resumen_pedido,
 )
-from models import ventasModel
+from models import bitacoraModel, ventasModel
 from utils.generarFactura import generar_factura_pdf, imprimir_factura_datos
 
 from datetime import datetime as _datetime
@@ -621,6 +621,9 @@ def confirmar_factura(pago, productos, cliente, usuario):
             transferencia=pago.get("transferencia", 0),
             notas=notas_como_texto(pago.get("notas")) or None,
         )
+        if pago["metodo_pago"] == "Credito":
+            bitacoraModel.registrar(usuario.get("id_usuario"), "credito", f"Venta #{id_factura} por ${total_valor:,.0f}",
+                                    id_autoriza=pago.get("id_autoriza"))
         impreso, ruta_pdf = imprimir_o_ofrecer_pdf(id_factura, usuario, ticket)
         if impreso:
             # El PDF se archiva siempre, como antes; sin abrirlo
@@ -827,18 +830,16 @@ def ajustes_venta_web(factura, suma_lineas):
 # ---------------------------------------------------
 # Elimina una factura usando su ID
 # ---------------------------------------------------
-def borrar_factura(id_venta):
+def borrar_factura(id_venta, devolver=None, id_turno_anula=None):
     """
-    Elimina una factura de la base de datos por su ID.
-
-    Elimina tanto la cabecera como los detalles asociados.
-    Se usa desde la pantalla de consulta cuando el usuario selecciona
-    una factura y presiona el botón de eliminar.
+    Anula una factura por su ID (queda ANULADA, no se borra).
 
     Args:
-        id_venta (int): ID de la factura a eliminar.
+        id_venta (int): ID de la factura a anular.
+        devolver (list[int] | None): ids de producto cuya línea vuelve al stock.
+        id_turno_anula (int | None): turno de caja que anula (lo pasa la Tarea 8).
 
     Returns:
-        bool: True si se eliminó correctamente, False si hubo error.
+        bool: True si se anuló correctamente, False si hubo error.
     """
-    return eliminar_factura(id_venta)
+    return eliminar_factura(id_venta, devolver, id_turno_anula)

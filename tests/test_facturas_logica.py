@@ -34,14 +34,57 @@ assert not any(fc.acciones_permitidas(dict(normal, estado="ANULADA")).values())
 fc.cargar_documento = lambda t, n: None
 assert fc.vista_documento("VENTA", 99) is None
 
-llamadas = []
-fc.borrar_factura = lambda n: llamadas.append(("v", n)) or True
+assert not fc.acciones_permitidas(web)["anular"]  # web bloqueado para todos los roles
+
+# --- anular_documento con permisos, motivo y bitácora ---
+llamadas, bitacora = [], []
+fc.borrar_factura = lambda n, devolver=None: llamadas.append(("v", n, devolver)) or True
 fc.anular_compra = lambda n: llamadas.append(("c", n)) or False
 fc.borrar_remision = lambda n: llamadas.append(("r", n)) or True
-assert fc.anular_documento("VENTA", 1) and not fc.anular_documento("COMPRA", 2) and fc.anular_documento("REMISION", 3)
-assert llamadas == [("v", 1), ("c", 2), ("r", 3)]
-print("OK")
+fc.bitacoraModel.registrar = lambda *a, **k: bitacora.append((a, k))
+facturador = {"id_usuario": 5, "rol": "Facturador", "permisos": {}}
+con_permiso = {"id_usuario": 6, "rol": "Facturador", "permisos": {"anular_editar": None}}
+admin = {"id_usuario": 1, "rol": "Administrador"}
 
-# Anular: el facturador necesita clave de admin; el admin va directo
-assert fc.anular_requiere_admin("Facturador") and not fc.anular_requiere_admin("Admin")
-assert not fc.acciones_permitidas(web)["anular"]  # web bloqueado para todos los roles
+
+def lanza(tipo, *args, **kw):
+    try:
+        fc.anular_documento(tipo, *args, **kw)
+    except (PermissionError, ValueError) as err:
+        return type(err)
+
+
+def test_anular_sin_permiso_ni_admin_lanza():
+    assert lanza("VENTA", 1, facturador, None, "motivo largo") is PermissionError
+    assert llamadas == [] and bitacora == []
+
+
+def test_anular_sin_motivo_lanza():
+    assert lanza("VENTA", 1, con_permiso, None, "  ab ") is ValueError
+    assert llamadas == [] and bitacora == []
+
+
+def test_anular_con_admin_registra_bitacora():
+    fc.anular_documento("VENTA", 1, facturador, admin, "cliente devolvió", [3, 4])
+    assert llamadas == [("v", 1, [3, 4])]
+    (args, kw), = bitacora
+    assert args[:2] == (5, "anular") and "VENTA #1" in args[2] and "[3, 4]" in args[2]
+    assert kw == {"id_autoriza": 1, "motivo": "cliente devolvió"}
+
+
+def test_anular_con_permiso_propio_y_fallo():
+    fc.anular_documento("REMISION", 3, con_permiso, None, "error de captura")
+    assert llamadas[-1] == ("r", 3) and bitacora[-1][1]["id_autoriza"] is None
+    antes = len(bitacora)
+    try:
+        fc.anular_documento("COMPRA", 2, con_permiso, None, "error de captura")
+        assert False
+    except RuntimeError:
+        assert len(bitacora) == antes  # no se anuló: no se registra
+
+
+for nombre, f in list(globals().items()):
+    if nombre.startswith("test_"):
+        llamadas.clear(), bitacora.clear()
+        f()
+print("OK")

@@ -134,7 +134,8 @@ def remision(contexto: Contexto) -> Seccion:
     def buscar_producto():
         if consulta:
             return aviso_consultando()
-        _abrir_dialogo(pagina, buscar_producto_view(pagina, agregar_producto, mostrar_precio=False))
+        _abrir_dialogo(pagina, buscar_producto_view(pagina, agregar_producto, mostrar_precio=False,
+                                                       usuario=usuario, exigir=contexto.exigir))
 
     def seleccionar_cliente(cliente):
         espera.actual["cliente"] = cliente

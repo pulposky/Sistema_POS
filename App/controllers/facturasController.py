@@ -21,7 +21,8 @@ from controllers.ventasController import ajustes_venta_web, borrar_factura
 from controllers.comprasController import anular_compra
 from controllers.remisionController import borrar_remision
 from datetime import datetime
-from utils.roles import es_administrador
+from models import bitacoraModel
+from utils.permisos import tiene
 
 # Controlador para consultas de documentos.
 # Aplica filtros y organiza la información mostrada en la vista de facturas.
@@ -155,11 +156,6 @@ def acciones_permitidas(doc):
     }
 
 
-def anular_requiere_admin(rol):
-    """El facturador necesita la clave de un administrador para anular (como para editar)."""
-    return not es_administrador(rol)
-
-
 def vista_documento(tipo, numero):
     """Documento listo para mostrar en solo lectura, o None si no existe."""
     datos = cargar_documento(tipo, numero)
@@ -183,6 +179,20 @@ def vista_documento(tipo, numero):
     }
 
 
-def anular_documento(tipo, numero):
-    """Anula el documento con la misma llamada de cada módulo; True si quedó anulado."""
-    return bool({"VENTA": borrar_factura, "COMPRA": anular_compra, "REMISION": borrar_remision}[tipo](numero))
+def anular_documento(tipo, numero, usuario, autoriza, motivo, devolver=None):
+    """Anula el documento con la misma llamada de cada módulo y deja la bitácora `anular`.
+    `devolver` (solo VENTA): ids de producto cuya línea vuelve al stock. Lanza PermissionError sin permiso
+    ni admin que autorice, ValueError si el motivo tiene menos de 5 letras y RuntimeError si no se pudo anular."""
+    if not (tiene(usuario, "anular_editar") or autoriza):
+        raise PermissionError("Anular facturas requiere permiso o la clave de un administrador.")
+    if len("".join((motivo or "").split())) < 5:
+        raise ValueError("El motivo debe tener al menos 5 letras.")
+    if tipo == "VENTA":
+        ok = borrar_factura(numero, devolver)
+    else:
+        ok = {"COMPRA": anular_compra, "REMISION": borrar_remision}[tipo](numero)
+    if not ok:
+        raise RuntimeError("No se pudo anular el documento.")
+    detalle = f"{tipo} #{numero}" + (f"; devuelto al stock: {devolver}" if tipo == "VENTA" and devolver else "; sin devolver al stock" if tipo == "VENTA" else "")
+    bitacoraModel.registrar(usuario.get("id_usuario"), "anular", detalle,
+                            id_autoriza=(autoriza or {}).get("id_usuario"), motivo=motivo.strip())

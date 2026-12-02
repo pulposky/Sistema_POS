@@ -27,7 +27,7 @@ import flet as ft
 # ============================================================================
 
 
-def metodo_pago_view(pagina: ft.Page, total, callback):
+def metodo_pago_view(pagina: ft.Page, total, callback, exigir=None):
     """
     Crea el diálogo de selección de método de pago.
 
@@ -43,6 +43,9 @@ def metodo_pago_view(pagina: ft.Page, total, callback):
             - transferencia (float): Monto por transferencia.
             - cambio (float): Cambio a devolver (positivo si se dio de más).
             - notas (str): Notas adicionales (banco, comprobante, etc.).
+            - id_autoriza (int | None): solo en Crédito, el administrador que lo autorizó.
+        exigir (callable | None): `ctx.exigir`. Con él, el Crédito pide el permiso `credito`
+            (o la clave de un administrador) antes de entregar el callback.
 
     Retorna:
         ft.AlertDialog: Componente de diálogo listo para mostrarse.
@@ -209,18 +212,26 @@ def metodo_pago_view(pagina: ft.Page, total, callback):
         # 1. Crédito: no requiere validar montos
         if metodo_actual == "Credito":
             cerrar_dialogo()
-            try:
-                callback({
-                    "metodo_pago":     "Credito",
-                    "dinero_recibido": 0,
-                    "efectivo":        0,
-                    "transferencia":   0,
-                    "cambio":          0,
-                    "notas":           notas,
-                })
-            except Exception as err:
-                print(f"[metodo_pago] Error en callback Credito: {err}")
-                traceback.print_exc()
+
+            def entregar(admin=None, _motivo=None):
+                try:
+                    callback({
+                        "metodo_pago":     "Credito",
+                        "dinero_recibido": 0,
+                        "efectivo":        0,
+                        "transferencia":   0,
+                        "cambio":          0,
+                        "notas":           notas,
+                        "id_autoriza":     (admin or {}).get("id_usuario"),
+                    })
+                except Exception as err:
+                    print(f"[metodo_pago] Error en callback Credito: {err}")
+                    traceback.print_exc()
+
+            if exigir:
+                exigir("credito", entregar)
+            else:
+                entregar()
             return
 
         # 2. Transferencia o Nequi puras: el total se paga completo por transferencia

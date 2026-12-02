@@ -199,13 +199,14 @@ def vender(contexto: Contexto) -> Seccion:
             agregar_producto(producto)
             pagina.run_task(enfocar_buscador)
         elif encontrados:
-            _abrir_dialogo(pagina, buscar_producto_view(pagina, agregar_producto, texto_inicial=texto))
+            _abrir_dialogo(pagina, buscar_producto_view(pagina, agregar_producto, texto_inicial=texto,
+                                                       usuario=usuario, exigir=contexto.exigir))
         else:
             aviso(pagina, f"No hay productos con «{texto}».", "info")
             pagina.run_task(enfocar_buscador)
 
     def buscar_producto():
-        _abrir_dialogo(pagina, buscar_producto_view(pagina, agregar_producto))
+        _abrir_dialogo(pagina, buscar_producto_view(pagina, agregar_producto, usuario=usuario, exigir=contexto.exigir))
 
     # ---------------- CLIENTE ----------------
     def seleccionar_cliente(cliente):
@@ -302,7 +303,7 @@ def vender(contexto: Contexto) -> Seccion:
         # Un cambio escrito sin Enter no cuenta: se redibuja para que lo visible sea lo que se cobra
         pintar()
         dialogo_pago = metodo_pago_view(
-            pagina, total_de(doc), lambda pago: guardar_venta(doc, pago),
+            pagina, total_de(doc), lambda pago: guardar_venta(doc, pago), exigir=contexto.exigir,
         )
         _abrir_dialogo(pagina, dialogo_pago)
 
