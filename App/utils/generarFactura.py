@@ -295,7 +295,7 @@ def _crear_texto_ticket(
     efectivo=None,
     transferencia=None,
     es_copia=False,
-    notas_empresa=None,
+    notas=None,
     envio=0,
     descuento=0,
 ):
@@ -315,7 +315,7 @@ def _crear_texto_ticket(
         nombre_usuario (str): Nombre del cajero/vendedor.
         metodo_pago_txt (str): Texto del método de pago.
         productos (list[dict]): Lista de productos vendidos, cada uno con
-            nombre, cantidad, unidad, precio, subtotal, lugar, id.
+            nombre, cantidad, unidad, precio, subtotal, id.
         total (float): Total de la venta.
         dinero_recibido (float): Dinero recibido del cliente.
         cambio (float): Cambio a devolver.
@@ -324,6 +324,7 @@ def _crear_texto_ticket(
         efectivo (float, optional): Monto pagado en efectivo.
         transferencia (float, optional): Monto pagado por transferencia.
         es_copia (bool): Si es True, agrega el sello "COPIA" al ticket.
+        notas (str, optional): Notas de la venta, ya como texto plano.
 
     Retorna:
         str: Texto completo del ticket con saltos de línea \r\n.
@@ -367,7 +368,6 @@ def _crear_texto_ticket(
         unidad = str(p.get("unidad", "UND"))
         precio = p.get("precio", 0)
         subtotal = p.get("subtotal", 0)
-        empresa = str(p.get("lugar", "-"))
 
         lineas.append("")
         # Nombre del producto con su código
@@ -381,29 +381,14 @@ def _crear_texto_ticket(
             # En remisiones solo muestro la cantidad
             lineas.extend(_campo_ticket("Cantidad", f"{_cantidad_texto(cantidad)} {unidad}"))
 
-        lineas.extend(_campo_ticket("Empresa", empresa))
-
-    # --- Notas por empresa ---
-    if notas_empresa:
+    # --- Notas ---
+    if notas:
         lineas.extend([LINEA_TERMICA, "NOTAS"])
-        for empresa, texto in notas_empresa.items():
-            texto = str(texto or "").strip()
-            if texto:
-                lineas.extend(_campo_ticket(empresa, texto))
+        for linea in str(notas).strip().splitlines():
+            lineas.extend(_envolver(linea))
 
-    # --- Desglose por empresa y totales (solo en ventas) ---
+    # --- Totales (solo en ventas) ---
     if mostrar_precios:
-        # Agrupo los subtotales por empresa/lugar
-        desglose = {}
-        for p in productos:
-            empresa = str(p.get("lugar", "SenaEmpresa"))
-            desglose[empresa] = desglose.get(empresa, 0) + p.get("subtotal", 0)
-
-        lineas.extend([LINEA_TERMICA, "DESGLOSE POR EMPRESA"])
-        for empresa, valor in desglose.items():
-            lineas.extend(_dinero_ticket(f"{empresa[:16]}:", valor))
-
-        # Totales
         subtotal_calc = sum(p.get("subtotal", 0) for p in productos)
         lineas.extend([LINEA_TERMICA])
         lineas.extend(_dinero_ticket("Subtotal:", subtotal_calc))
@@ -492,7 +477,7 @@ def imprimir_factura_datos(
     mostrar_precios=True,
     fecha_actual=None,
     es_copia=False,
-    notas_empresa=None,
+    notas=None,
     envio=0,
     descuento=0,
 ):
@@ -575,7 +560,7 @@ def imprimir_factura_datos(
         efectivo=efectivo,
         transferencia=transferencia,
         es_copia=es_copia,
-        notas_empresa=notas_empresa,
+        notas=notas,
         envio=envio,
         descuento=descuento,
     )
@@ -598,7 +583,7 @@ def generar_factura_pdf(
     titulo_documento="FACTURA DE VENTA",
     prefijo_archivo="factura",
     mostrar_precios=True,
-    notas_empresa=None,
+    notas=None,
     envio=0,
     descuento=0,
 ):
@@ -778,8 +763,7 @@ def generar_factura_pdf(
             unidad = str(p.get("unidad", "UND"))
             precio = p.get("precio", 0)
             subtotal = p.get("subtotal", 0)
-            empresa = str(p.get("lugar", "-"))
-
+    
             cantidad_txt = _cantidad_texto(cantidad)
 
             elementos.append(Spacer(1, 1 * mm))
@@ -788,51 +772,15 @@ def generar_factura_pdf(
                 elementos.append(Paragraph(f"{cantidad_txt} {unidad} x {_moneda(precio)} = {_moneda(subtotal)}", estilo_normal))
             else:
                 elementos.append(Paragraph(f"Cantidad: {cantidad_txt} {unidad}", estilo_normal))
-            elementos.append(Paragraph(f"Empresa: {empresa}", estilo_normal))
 
 
         elementos.append(Paragraph(LINEA_TICKET, estilo_centro))
 
-        # ---------------- NOTAS POR EMPRESA ----------------
+        # ---------------- NOTAS ----------------
 
-        if notas_empresa:
+        if notas:
             elementos.append(Paragraph("NOTAS", estilo_bold))
-            for empresa, texto in notas_empresa.items():
-                texto = str(texto or "").strip()
-                if texto:
-                    elementos.append(
-                        Paragraph(f"<b>{empresa}:</b> {texto}", estilo_normal)
-                    )
-            elementos.append(Paragraph(LINEA_TICKET, estilo_centro))
-
-        # ---------------- DESGLOSE POR EMPRESA ----------------
-
-        # Desglose por empresa: agrupo los subtotales por lugar/proveedor
-        desglose = {}
-        for p in productos:
-            # Agrupo el valor vendido por cada SenaEmpresa o lugar del producto
-            empresa = str(p.get("lugar", "SenaEmpresa"))
-            desglose[empresa] = desglose.get(empresa, 0) + p.get("subtotal", 0)
-
-        if mostrar_precios:
-            elementos.append(Paragraph("DESGLOSE POR EMPRESA", estilo_bold))
-
-            # Renderizo cada empresa con su subtotal en una tabla de 2 columnas
-            for empresa, valor in desglose.items():
-                tabla_empresa = Table(
-                    [[empresa[:18], _moneda(valor)]],
-                    colWidths=[21 * mm, ANCHO_CONTENIDO - (21 * mm)],
-                )
-                tabla_empresa.setStyle(TableStyle([
-                    ("FONTSIZE", (0, 0), (-1, -1), 6),
-                    ("ALIGN", (1, 0), (1, 0), "RIGHT"),    # Monto alineado a la derecha
-                    ("LEFTPADDING", (0, 0), (-1, -1), 0),
-                    ("RIGHTPADDING", (0, 0), (-1, -1), 0),
-                    ("BOTTOMPADDING", (0, 0), (-1, -1), 1),
-                    ("TOPPADDING", (0, 0), (-1, -1), 1),
-                ]))
-                elementos.append(tabla_empresa)
-
+            elementos.append(Paragraph(escape(str(notas).strip()).replace("\n", "<br/>"), estilo_normal))
             elementos.append(Paragraph(LINEA_TICKET, estilo_centro))
 
         # ---------------- SECCIÓN DE TOTALES ----------------
@@ -909,7 +857,7 @@ def generar_factura_pdf(
                 es_mixto=es_mixto,
                 efectivo=efectivo,
                 transferencia=transferencia,
-                notas_empresa=notas_empresa,
+                notas=notas,
                 envio=envio,
                 descuento=descuento,
             )

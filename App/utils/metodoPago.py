@@ -17,8 +17,7 @@ import flet as ft
 #   - Para Transferencia pura, el monto total se registra automáticamente.
 #   - Para Crédito, no se requiere ningún monto (la deuda queda pendiente).
 #   - Para Mixto, permite dividir entre efectivo y transferencia.
-#   - Muestra un campo de notas por cada empresa con productos en la venta
-#     (SenaEmpresa, Campesena, etc.).
+#   - Muestra un campo de notas (banco, comprobante, referencia).
 #
 # Flujo:
 #   1. El usuario elige un método de pago con los radio buttons.
@@ -28,7 +27,7 @@ import flet as ft
 # ============================================================================
 
 
-def metodo_pago_view(pagina: ft.Page, total, callback, productos=None):
+def metodo_pago_view(pagina: ft.Page, total, callback):
     """
     Crea el diálogo de selección de método de pago.
 
@@ -44,10 +43,6 @@ def metodo_pago_view(pagina: ft.Page, total, callback, productos=None):
             - transferencia (float): Monto por transferencia.
             - cambio (float): Cambio a devolver (positivo si se dio de más).
             - notas (str): Notas adicionales (banco, comprobante, etc.).
-            - notas_empresa (dict): Notas separadas por empresa {"SenaEmpresa": "...", "Campesena": "..."}.
-        productos (list[dict], optional): Lista de productos de la venta.
-            Se usa para detectar las empresas (campo 'lugar') y mostrar
-            un campo de nota por cada empresa presente.
 
     Retorna:
         ft.AlertDialog: Componente de diálogo listo para mostrarse.
@@ -109,40 +104,14 @@ def metodo_pago_view(pagina: ft.Page, total, callback, productos=None):
         visible=False
     )
 
-    # -------------------------------------------------------
-    # CAMPOS DE NOTAS DINÁMICOS POR EMPRESA
-    # -------------------------------------------------------
-    # Se detectan las empresas (campo 'lugar') de los productos
-    # y se crea un campo de nota por cada una.
-    empresas_detectadas = []
-    if productos:
-        empresas_detectadas = sorted(set(
-            str(p.get("lugar", "SenaEmpresa")).strip()
-            for p in productos
-            if p.get("lugar")
-        ))
-
-    # Si no se detectaron empresas, usar "General" como fallback
-    if not empresas_detectadas:
-        empresas_detectadas = ["General"]
-
-    # Diccionario de campos de nota: {empresa: TextField}
-    campos_nota_empresa = {}
-
-    # Lista de controles visuales para los campos de nota
-    controles_notas = []
-    for empresa in empresas_detectadas:
-        campo = ft.TextField(
-            label=f"Nota {empresa}",
-            hint_text=f"Nota para {empresa} (banco, comprobante, ref.)",
-            width=320,
-            multiline=True,
-            min_lines=1,
-            max_lines=3,
-            visible=True,
-        )
-        campos_nota_empresa[empresa] = campo
-        controles_notas.append(campo)
+    campo_notas = ft.TextField(
+        label="Notas",
+        hint_text="Banco, comprobante, referencia",
+        width=320,
+        multiline=True,
+        min_lines=1,
+        max_lines=3,
+    )
 
     # Mensaje informativo para transferencia pura
     texto_transferencia = ft.Text(
@@ -235,17 +204,7 @@ def metodo_pago_view(pagina: ft.Page, total, callback, productos=None):
         Cierra el diálogo antes de ejecutar el callback para evitar
         problemas de UI si el callback tarda.
         """
-        # Recopilar notas por empresa en un diccionario
-        notas_empresa = {}
-        for empresa, campo in campos_nota_empresa.items():
-            valor = (campo.value or "").strip()
-            if valor:
-                notas_empresa[empresa] = valor
-
-        # Nota general combinada (para compatibilidad)
-        nota_general = " | ".join(
-            f"{emp}: {txt}" for emp, txt in notas_empresa.items()
-        ) if notas_empresa else ""
+        notas = (campo_notas.value or "").strip()
 
         # 1. Crédito: no requiere validar montos
         if metodo_actual == "Credito":
@@ -257,8 +216,7 @@ def metodo_pago_view(pagina: ft.Page, total, callback, productos=None):
                     "efectivo":        0,
                     "transferencia":   0,
                     "cambio":          0,
-                    "notas":           nota_general,
-                    "notas_empresa":   notas_empresa,
+                    "notas":           notas,
                 })
             except Exception as err:
                 print(f"[metodo_pago] Error en callback Credito: {err}")
@@ -275,8 +233,7 @@ def metodo_pago_view(pagina: ft.Page, total, callback, productos=None):
                     "efectivo":        0,
                     "transferencia":   total,
                     "cambio":          0,
-                    "notas":           nota_general,
-                    "notas_empresa":   notas_empresa,
+                    "notas":           notas,
                 })
             except Exception as err:
                 print(f"[metodo_pago] Error en callback Transferencia: {err}")
@@ -319,8 +276,7 @@ def metodo_pago_view(pagina: ft.Page, total, callback, productos=None):
                 "efectivo":        efectivo,
                 "transferencia":   transferencia,
                 "cambio":          cambio,
-                "notas":           nota_general,
-                "notas_empresa":   notas_empresa,
+                "notas":           notas,
             })
         except Exception as err:
             print(f"[metodo_pago] Error en callback de pago: {err}")
@@ -356,14 +312,12 @@ def metodo_pago_view(pagina: ft.Page, total, callback, productos=None):
 
     # Construyo el diálogo con los radio buttons de método de pago,
     # los campos de monto y los botones de acción
-    # Incremento la altura según cuántas empresas tengan campo de nota
-    altura_dialogo = 560 + 70 * max(0, len(empresas_detectadas) - 1)
     dialog = ft.AlertDialog(
         modal=True,
         title=ft.Text("Método de pago", weight="bold"),
         content=ft.Container(
             width=380,
-            height=altura_dialogo,
+            height=560,
             content=ft.Column(
                 [
                     texto_total,
@@ -385,7 +339,7 @@ def metodo_pago_view(pagina: ft.Page, total, callback, productos=None):
                     ),
                     campos_pago,
                     texto_credito,
-                    *controles_notas,
+                    campo_notas,
                     texto_transferencia,
                 ],
                 spacing=10,

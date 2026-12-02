@@ -150,7 +150,6 @@ def entregar_pedido_web(id_pedido, usuario, lineas_vistas=None):
                 "unidad": l["nombre_presentacion"],
                 "precio": l["precio_presentacion"],
                 "subtotal": l["subtotal"],
-                "lugar": l.get("lugar") or "-",
             }
             for l in resumen["lineas"]
         ]
@@ -583,14 +582,6 @@ def confirmar_factura(pago, productos, cliente, usuario):
     # Calculo el total final de la venta
     total_valor = calcular_total(productos)
 
-    # Notas por empresa (campo 'lugar' de cada producto). Se guardan como JSON
-    # en la columna 'notas' para poder mostrarlas separadas al consultar.
-    notas_empresa = pago.get("notas_empresa") or {}
-    if notas_empresa:
-        notas_guardadas = json.dumps(notas_empresa, ensure_ascii=False)
-    else:
-        notas_guardadas = pago.get("notas", "")
-
     # Diccionario con los datos principales
     # que se guardarán en la factura
     factura_datos = {
@@ -602,7 +593,7 @@ def confirmar_factura(pago, productos, cliente, usuario):
         "id_usuario": usuario.get("id_usuario", 1),
         "dinero_recibido": pago["dinero_recibido"],
         "cambio": pago["cambio"],
-        "notas": notas_guardadas,
+        "notas": pago.get("notas", ""),
     }
 
     # Guardo la factura (cabecera + detalles) en la base de datos
@@ -628,7 +619,7 @@ def confirmar_factura(pago, productos, cliente, usuario):
             cambio=pago["cambio"],
             efectivo=pago.get("efectivo", 0),
             transferencia=pago.get("transferencia", 0),
-            notas_empresa=notas_empresa or None,
+            notas=notas_como_texto(pago.get("notas")) or None,
         )
         impreso, ruta_pdf = imprimir_o_ofrecer_pdf(id_factura, usuario, ticket)
         if impreso:
@@ -685,7 +676,7 @@ def _ticket_de_venta_guardada(id_venta, datos=None):
         metodo_pago=factura.get("metodo_pago", ""),
         dinero_recibido=factura.get("dinero_recibido", 0),
         cambio=factura.get("cambio", 0),
-        notas_empresa=factura.get("notas_empresa") or None,
+        notas=notas_como_texto(factura.get("notas")) or None,
         envio=envio,
         descuento=descuento,
     )
@@ -719,39 +710,19 @@ def imprimir_o_ofrecer_pdf(id_venta, usuario, ticket=None, es_copia=False):
     return False, generar_factura_pdf(id_factura=id_venta, usuario=usuario, abrir=False, **ticket)
 
 
-# ---------------------------------------------------
-# Parsea las notas de una factura: si están en formato JSON
-# {"Empresa": "nota"}, retorna el diccionario; si no, devuelve la
-# nota plana bajo la clave "General".
-# ---------------------------------------------------
-def parsear_notas_empresa(notas):
+def notas_como_texto(notas):
     """
-    Interpreta el contenido de la columna `venta.notas`.
-
-    Las notas de facturas nuevas pueden guardarse como JSON por empresa:
-        {"SenaEmpresa": "banco ...", "Campesena": "comprobante ..."}
-    Las facturas antiguas tienen texto plano. Esta función normaliza
-    ambas a un diccionario {empresa: texto}.
-
-    Args:
-        notas (str|None): Contenido de la columna notas.
-
-    Returns:
-        dict: {empresa: texto} con las notas separadas.
-            Puede ser vacío si no hay notas.
+    Devuelve `venta.notas` como texto plano. Las facturas antiguas guardaron
+    JSON por empresa ({"Empresa": "nota"}): se muestran como líneas "Empresa: nota".
     """
-    if not notas:
-        return {}
-    texto = str(notas).strip()
-    if not texto:
-        return {}
+    texto = str(notas or "").strip()
     try:
         data = json.loads(texto)
-        if isinstance(data, dict):
-            return {k: str(v) for k, v in data.items() if str(v).strip()}
-    except (ValueError, TypeError):
-        pass
-    return {"General": texto}
+    except ValueError:
+        return texto
+    if isinstance(data, dict):
+        return "\n".join(f"{k}: {v}" for k, v in data.items() if str(v).strip())
+    return texto
 
 
 # ---------------------------------------------------
@@ -805,7 +776,7 @@ def cargar_factura(id_venta):
 
     for detalle in detalles:
 
-        # Busco el producto original para obtener nombre, unidad y lugar
+        # Busco el producto original para obtener nombre y unidad
         producto = obtener_producto_por_id(
             detalle["id_producto"]
         )
@@ -823,13 +794,7 @@ def cargar_factura(id_venta):
             ),
             "precio": detalle["precio_unitario"],
             "subtotal": detalle["subtotal"],
-            "lugar": (
-                producto["lugar"]
-                if producto else "-"
-            ),
         })
-    # Notas de la factura separadas por empresa (si vienen en JSON)
-    factura["notas_empresa"] = parsear_notas_empresa(factura.get("notas"))
     return {
         "factura": factura,
         "cliente": cliente,

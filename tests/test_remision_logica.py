@@ -19,7 +19,7 @@ class Pagina:
         pass
 
 
-abono = {"id": 1, "nombre": "Abono", "precio": 1000, "unidad": "UND", "lugar": "SenaEmpresa", "cantidad": 1}
+abono = {"id": 1, "nombre": "Abono", "precio": 1000, "unidad": "UND", "cantidad": 1}
 vista.buscar_producto_view = lambda pag, cb, **kw: cb(dict(abono)) or ft.AlertDialog()
 guardadas = []
 confirmar_real = rc.confirmar_remision

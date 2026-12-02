@@ -19,9 +19,8 @@ from utils.roles import es_administrador
 LONGITUD_MINIMA_PASSWORD = 4
 
 # Valores por defecto al crear un producto cuando el formulario no envía
-# unidad, origen ni categoría.
+# unidad ni categoría.
 UNIDAD_POR_DEFECTO = "UND"
-EMPRESA_POR_DEFECTO = "SenaEmpresa"
 CATEGORIA_POR_DEFECTO = "Abonos y Sustratos"
 
 
@@ -199,7 +198,7 @@ def guardar_producto(datos, id_producto=None):
     """
     Valida y guarda un producto (nuevo o existente).
 
-    'datos' es un dict con: codigo, nombre, unidad, lugar, precio,
+    'datos' es un dict con: codigo, nombre, unidad, precio,
     categoria, stock, estado y descripcion.
 
     Lanza ValueError si falta un campo o si precio/stock no son numéricos.
@@ -224,12 +223,11 @@ def guardar_producto(datos, id_producto=None):
     except (TypeError, ValueError):
         raise ValueError("El stock debe ser un número.")
 
-    # Unidad, origen y categoría por defecto si el formulario no los envía.
+    # Unidad y categoría por defecto si el formulario no los envía.
     producto = {
         "codigo": codigo,
         "nombre": nombre,
         "unidad": (datos.get("unidad") or UNIDAD_POR_DEFECTO).strip(),
-        "lugar": (datos.get("lugar") or EMPRESA_POR_DEFECTO).strip(),
         "precio": precio,
         "categoria": (datos.get("categoria") or CATEGORIA_POR_DEFECTO).strip(),
         "stock": stock,

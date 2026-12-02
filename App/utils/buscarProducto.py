@@ -117,7 +117,6 @@ def buscar_producto_view(pagina: ft.Page, agregar_producto_a_tabla, mostrar_prec
     # ---- Campos del formulario de edición de producto ----
     campo_nombre = ft.TextField(label="Nombre", width=340)
     campo_unidad = ft.TextField(label="Unidad", width=340)
-    campo_lugar = ft.TextField(label="Empresa/Lugar", width=340)
     campo_precio = ft.TextField(label="Precio", width=340)
     campo_stock = ft.TextField(label="Stock", width=340)
     campo_descripcion = ft.TextField(label="Descripción", width=340, multiline=True, min_lines=2, max_lines=4)
@@ -147,7 +146,6 @@ def buscar_producto_view(pagina: ft.Page, agregar_producto_a_tabla, mostrar_prec
             ft.Text("Datos del producto seleccionado", size=14, weight="bold"),
             ft.Text("", size=13),  # nombre
             ft.Text("", size=13),  # unidad
-            ft.Text("", size=13),  # empresa/lugar
             ft.Text("", size=13),  # precio
             ft.Text("", size=13),  # stock
             ft.Text("", size=13),  # descripción
@@ -161,7 +159,7 @@ def buscar_producto_view(pagina: ft.Page, agregar_producto_a_tabla, mostrar_prec
     form_edicion = ft.Column(
         [
             ft.Text("Verificar y editar datos del producto", size=13, weight="bold"),
-            campo_nombre, campo_unidad, campo_lugar, campo_precio, campo_stock, campo_descripcion, campo_categoria,
+            campo_nombre, campo_unidad, campo_precio, campo_stock, campo_descripcion, campo_categoria,
         ],
         visible=False,
         spacing=10,
@@ -521,7 +519,6 @@ def buscar_producto_view(pagina: ft.Page, agregar_producto_a_tabla, mostrar_prec
         # Cargo los datos del producto en el panel informativo
         info_producto.controls[1].value = f"Nombre: {producto_datos_editables.get('nombre', '')}"
         info_producto.controls[2].value = f"Unidad: {producto_datos_editables.get('unidad', '')}"
-        info_producto.controls[3].value = f"Empresa/Lugar: {producto_datos_editables.get('lugar', '')}"
         # Precio base y, si hay oferta vigente, el precio final con el descuento aplicado
         _base = float(producto_datos_editables.get('precio', 0))
         _fin = ventas_controller.calcular_precio_oferta(
@@ -531,15 +528,15 @@ def buscar_producto_view(pagina: ft.Page, agregar_producto_a_tabla, mostrar_prec
             producto_datos_editables.get('fecha_fin_oferta'),
         )
         if _fin < _base - 0.0001:
-            info_producto.controls[4].value = (
+            info_producto.controls[3].value = (
                 f"Precio: ${_base:,.2f} → ${_fin:,.2f} "
                 f"(-{producto_datos_editables.get('descuento', 0):.0f}% OFERTA)"
             )
         else:
-            info_producto.controls[4].value = f"Precio: ${_base:,.2f}"
-        info_producto.controls[5].value = f"Stock: {producto_datos_editables.get('stock', 0)}"
-        info_producto.controls[6].value = f"Descripción: {producto_datos_editables.get('descripcion', '') or 'Sin descripción'}"
-        info_producto.controls[7].value = f"Categoría: {producto_datos_editables.get('categoria', 'Abonos y Sustratos')}"
+            info_producto.controls[3].value = f"Precio: ${_base:,.2f}"
+        info_producto.controls[4].value = f"Stock: {producto_datos_editables.get('stock', 0)}"
+        info_producto.controls[5].value = f"Descripción: {producto_datos_editables.get('descripcion', '') or 'Sin descripción'}"
+        info_producto.controls[6].value = f"Categoría: {producto_datos_editables.get('categoria', 'Abonos y Sustratos')}"
 
         # Oculto la búsqueda y muestro la info del producto
         campo_busqueda.visible = False
@@ -560,7 +557,6 @@ def buscar_producto_view(pagina: ft.Page, agregar_producto_a_tabla, mostrar_prec
         # Cargo los datos actuales en los campos editables
         campo_nombre.value = producto_datos_editables.get('nombre', '')
         campo_unidad.value = producto_datos_editables.get('unidad', '')
-        campo_lugar.value = producto_datos_editables.get('lugar', '')
         campo_precio.value = str(producto_datos_editables.get('precio', 0))
         campo_stock.value = str(producto_datos_editables.get('stock', 0))
         campo_descripcion.value = producto_datos_editables.get('descripcion', '')
@@ -589,7 +585,6 @@ def buscar_producto_view(pagina: ft.Page, agregar_producto_a_tabla, mostrar_prec
             # Leo los valores de los campos y los guardo en el diccionario
             producto_datos_editables['nombre'] = campo_nombre.value.strip()
             producto_datos_editables['unidad'] = campo_unidad.value.strip()
-            producto_datos_editables['lugar'] = campo_lugar.value.strip()
             producto_datos_editables['precio'] = float(campo_precio.value.replace(',', '.'))
             producto_datos_editables['stock'] = float(campo_stock.value.replace(',', '.'))
             if not all(math.isfinite(producto_datos_editables[k]) for k in ('precio', 'stock')):

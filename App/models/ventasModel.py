@@ -245,12 +245,12 @@ def actualizar_cliente(cliente_datos):
 def actualizar_producto(producto_datos):
     """
     Actualiza todos los campos de un producto existente en la base de datos.
-    Modifica código, nombre, unidad, lugar, precio, stock, descripción y categoría.
+    Modifica código, nombre, unidad, precio, stock, descripción y categoría.
 
     Parámetros:
         producto_datos (dict): Diccionario con los datos del producto.
         Debe contener 'id_producto' (o 'id') para identificar el registro.
-        Campos soportados: codigo, nombre, unidad, lugar, precio, stock,
+        Campos soportados: codigo, nombre, unidad, precio, stock,
         descripcion, categoria.
 
     Retorna:
@@ -271,7 +271,6 @@ def actualizar_producto(producto_datos):
             codigo=%s,
             nombre=%s,
             unidad=%s,
-            lugar=%s,
             precio=%s,
             stock=%s,
             descripcion=%s,
@@ -286,7 +285,6 @@ def actualizar_producto(producto_datos):
         producto_datos.get('codigo', ''),
         producto_datos.get('nombre', ''),
         producto_datos.get('unidad', ''),
-        producto_datos.get('lugar', ''),
         producto_datos.get('precio', 0),
         producto_datos.get('stock', 0),
         producto_datos.get('descripcion', ''),
@@ -537,7 +535,7 @@ def obtener_producto_por_id(id_producto):
 
     Retorna:
         dict o None: Diccionario con: id_producto, nombre, precio,
-        unidad, lugar. O None si no se encuentra.
+        unidad. O None si no se encuentra.
     """
 
     # Conecta a la base de datos
@@ -554,8 +552,7 @@ def obtener_producto_por_id(id_producto):
             id_producto,
             nombre,
             precio,
-            unidad,
-            lugar
+            unidad
         FROM producto
         WHERE id_producto = %s
     """
@@ -885,7 +882,7 @@ def crear_producto(datos):
 
     Parámetros:
         datos (dict): Diccionario con los campos del producto.
-            Claves: codigo, nombre, unidad, lugar, precio, stock,
+            Claves: codigo, nombre, unidad, precio, stock,
             descripcion (opcional), categoria (opcional).
 
     Retorna:
@@ -913,7 +910,7 @@ def crear_producto(datos):
             categoria,
             estado
         )
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 'inactivo')
+        VALUES (%s, %s, %s, 'Bodega Principal', %s, %s, %s, %s, 'inactivo')
     """
     try:
 
@@ -926,7 +923,6 @@ def crear_producto(datos):
             datos.get('codigo', ''),
             datos['nombre'],
             datos['unidad'],
-            datos['lugar'],
             datos['precio'],
             datos['stock'],
             datos.get('descripcion', ''),
@@ -996,7 +992,7 @@ _SQL_LINEAS_PEDIDO = """
     SELECT a.id_apartado, a.id_pedido, a.estado, a.cantidad, a.precio_aplicado,
            a.presentacion_nombre, a.presentacion_factor,
            a.entrega, a.direccion_entrega, a.telefono_entrega,
-           pr.id_producto, pr.nombre, pr.unidad, pr.codigo, pr.lugar
+           pr.id_producto, pr.nombre, pr.unidad, pr.codigo
     FROM apartados a
     JOIN producto pr ON pr.id_producto = a.producto
 """

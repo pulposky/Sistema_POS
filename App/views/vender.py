@@ -62,7 +62,7 @@ def vender(contexto: Contexto) -> Seccion:
     tabla = ft.DataTable(
         columns=[ft.DataColumn(ft.Text(t)) for t in (
             "Código", "Producto", "Cantidad", "Presentación", "Precio unitario",
-            "Descuento %", "Subtotal", "Empresa", "")],
+            "Descuento %", "Subtotal", "")],
         rows=[],
         border=ft.Border.all(1, ft.Colors.BLACK_26),
         border_radius=8,
@@ -148,7 +148,6 @@ def vender(contexto: Contexto) -> Seccion:
                 celda_editable(p, f"{float(p.get('descuento', 0)):g}",
                                ventas_controller.actualizar_descuento_producto, None),
                 ft.DataCell(ft.Text(f"${p.get('subtotal', 0):,.2f}")),
-                ft.DataCell(ft.Text(str(p.get("lugar", "-")))),
                 celda_acciones(p, i),
             ])
             for i, p in enumerate(venta["productos"])
@@ -303,7 +302,7 @@ def vender(contexto: Contexto) -> Seccion:
         # Un cambio escrito sin Enter no cuenta: se redibuja para que lo visible sea lo que se cobra
         pintar()
         dialogo_pago = metodo_pago_view(
-            pagina, total_de(doc), lambda pago: guardar_venta(doc, pago), productos=doc["productos"],
+            pagina, total_de(doc), lambda pago: guardar_venta(doc, pago),
         )
         _abrir_dialogo(pagina, dialogo_pago)
 

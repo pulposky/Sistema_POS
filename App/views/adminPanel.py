@@ -486,7 +486,6 @@ def admin_panel_view(contexto: Contexto) -> Seccion:
         campo_nombre = ft.TextField(label="Nombre", width=320, value=str(datos.get("nombre", "")))
         # Opciones de los desplegables (las mismas del formulario de productos)
         opciones_unidad = ["UND", "Kg", "Gr", "Lt"]
-        opciones_lugar = ["SenaEmpresa", "Campesena"]
         opciones_categoria = [
             "Abonos y Sustratos",
             "Frutas y Hortalizas",
@@ -505,12 +504,6 @@ def admin_panel_view(contexto: Contexto) -> Seccion:
             width=320,
             value=str(datos.get("unidad") or opciones_unidad[0]),
             options=[ft.dropdown.Option(o) for o in opciones_con_valor(opciones_unidad, datos.get("unidad"))],
-        )
-        campo_lugar = ft.Dropdown(
-            label="¿De dónde viene?",
-            width=320,
-            value=str(datos.get("lugar") or opciones_lugar[0]),
-            options=[ft.dropdown.Option(o) for o in opciones_con_valor(opciones_lugar, datos.get("lugar"))],
         )
         campo_categoria = ft.Dropdown(
             label="Categoría",
@@ -544,7 +537,6 @@ def admin_panel_view(contexto: Contexto) -> Seccion:
                     campo_codigo,
                     campo_nombre,
                     campo_unidad,
-                    campo_lugar,
                     campo_categoria,
                     campo_precio,
                     campo_stock,
@@ -567,7 +559,6 @@ def admin_panel_view(contexto: Contexto) -> Seccion:
                 "codigo": campo_codigo.value,
                 "nombre": campo_nombre.value,
                 "unidad": campo_unidad.value,
-                "lugar": campo_lugar.value,
                 "categoria": campo_categoria.value,
                 "precio": campo_precio.value,
                 "stock": campo_stock.value,

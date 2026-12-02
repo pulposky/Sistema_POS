@@ -406,7 +406,7 @@ def cargar_compra(id_compra):
     detalles = comprasModel.obtener_detalles_compra(id_compra)
     productos = []
     for detalle in detalles:
-        # Busco el producto en el catálogo para obtener nombre, unidad y lugar
+        # Busco el producto en el catálogo para obtener nombre y unidad
         producto = obtener_producto_por_id(detalle["id_producto"])
         productos.append({
             "id": detalle["id_producto"],
@@ -415,7 +415,6 @@ def cargar_compra(id_compra):
             "unidad": producto["unidad"] if producto else "UND",
             "precio": detalle["precio_unitario"],
             "subtotal": detalle["subtotal"],
-            "lugar": producto["lugar"] if producto else "-",
         })
 
     # Busco los datos del proveedor si la compra tiene uno asociado

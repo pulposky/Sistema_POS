@@ -22,7 +22,7 @@ def _notas_legible(notas):
     Convierte las notas de una venta a texto legible.
 
     Las notas nuevas pueden guardarse como JSON por empresa:
-        {"SenaEmpresa": "...", "Campesena": "..."}
+        {"Empresa": "nota"}
     Las notas antiguas son texto plano. Esta función normaliza
     ambas a una cadena legible para los reportes.
 

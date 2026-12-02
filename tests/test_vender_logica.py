@@ -10,14 +10,21 @@ configModel._cache = dict(configModel.DEFECTOS)  # sin tocar la base real
 import utils.generarFactura as gf
 from controllers import ventasController as vc
 
+def test_notas_como_texto():
+    assert vc.notas_como_texto('{"SenaEmpresa":"a","Campesena":"b"}') == "SenaEmpresa: a\nCampesena: b"
+    assert vc.notas_como_texto("Banco ref 9") == "Banco ref 9"
+    assert vc.notas_como_texto("123") == "123"
+    assert vc.notas_como_texto(None) == ""
+test_notas_como_texto()
+
 carpeta = tempfile.mkdtemp()
 gf._carpeta_facturas = lambda tipo=None: carpeta
 
 lineas = [{"id": 7, "nombre": "Resma", "cantidad": 1, "unidad": "UND", "precio": 10000,
-           "subtotal": 10000, "lugar": "SenaEmpresa"}]
+           "subtotal": 10000}]
 vc.cargar_factura = lambda id_venta: {
     "factura": {"total": 10000, "metodo_pago": "Efectivo", "dinero_recibido": 10000, "cambio": 0,
-                "fecha": "2026-11-29 10:00:00", "notas_empresa": {}},
+                "fecha": "2026-11-29 10:00:00", "notas": '{"SenaEmpresa": "a"}'},
     "cliente": {"nombre": "Ana"}, "productos": lineas, "usuario_factura": {"nombre": "Caja"},
 }
 usuario = {"nombre": "Caja", "id_usuario": 1}
@@ -112,11 +119,11 @@ class Pagina:
 
 
 abono = {"id_producto": 1, "codigo": "770", "nombre": "Abono", "precio": 1000, "stock": 50,
-         "unidad": "UND", "lugar": "SenaEmpresa", "descuento": 0}
+         "unidad": "UND", "descuento": 0}
 vista.buscar_productos_bd = lambda t: [abono]
 vc.obtener_presentaciones = lambda idp: []
 pagos = []  # (total, callback) de cada diálogo de pago abierto
-vista.metodo_pago_view = lambda pag, total, cb, productos=None: pagos.append((total, cb)) or ft.AlertDialog()
+vista.metodo_pago_view = lambda pag, total, cb: pagos.append((total, cb)) or ft.AlertDialog()
 guardadas = []
 vc.confirmar_factura = lambda **kw: guardadas.append(kw) or {"id_factura": len(guardadas), "ruta_pdf": None, "impreso": True}
 

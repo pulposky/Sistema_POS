@@ -340,7 +340,7 @@ def listar_productos(filtro=None):
     try:
         cursor = conexion.cursor(dictionary=True)
         sql = """
-            SELECT id_producto, codigo, nombre, unidad, lugar, precio,
+            SELECT id_producto, codigo, nombre, unidad, precio,
                    categoria, stock, estado, descripcion
             FROM producto
         """
@@ -362,7 +362,7 @@ def guardar_producto(datos, id_producto=None):
     Crea un producto nuevo o actualiza uno existente.
 
     Parámetros:
-        datos (dict): Campos del producto (codigo, nombre, unidad, lugar,
+        datos (dict): Campos del producto (codigo, nombre, unidad,
             precio, categoria, stock, estado, descripcion).
         id_producto (int|None): Si se indica, se actualiza ese producto;
             si es None se crea uno nuevo.
@@ -396,7 +396,6 @@ def guardar_producto(datos, id_producto=None):
             datos["codigo"],
             datos["nombre"],
             datos["unidad"],
-            datos["lugar"],
             datos["precio"],
             datos["categoria"],
             datos["stock"],
@@ -407,7 +406,7 @@ def guardar_producto(datos, id_producto=None):
         if id_producto is not None:
             cursor.execute("""
                 UPDATE producto
-                SET codigo = %s, nombre = %s, unidad = %s, lugar = %s, precio = %s,
+                SET codigo = %s, nombre = %s, unidad = %s, precio = %s,
                     categoria = %s, stock = %s, estado = %s,
                     descripcion = %s
                 WHERE id_producto = %s
@@ -419,7 +418,7 @@ def guardar_producto(datos, id_producto=None):
             INSERT INTO producto
                 (codigo, nombre, unidad, lugar, precio, categoria, stock,
                  estado, descripcion)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+            VALUES (%s, %s, %s, 'Bodega Principal', %s, %s, %s, %s, %s)
         """, valores)
         conexion.commit()
         return cursor.lastrowid

@@ -56,7 +56,7 @@ def compras_view(contexto: Contexto) -> Seccion:
     tabla = ft.DataTable(
         columns=[ft.DataColumn(ft.Text(t)) for t in (
             "Código", "Producto", "Cantidad", "Unidad", "Precio unitario",
-            "Descuento %", "Subtotal", "Empresa", "")],
+            "Descuento %", "Subtotal", "")],
         rows=[],
         border=ft.Border.all(1, ft.Colors.BLACK_26),
         border_radius=8,
@@ -87,7 +87,6 @@ def compras_view(contexto: Contexto) -> Seccion:
             ft.DataCell(ft.Text(f"${float(p.get('precio', 0)):,.2f}")),
             c_descuento,
             ft.DataCell(ft.Text(f"${float(p.get('subtotal', 0)):,.2f}")),
-            ft.DataCell(ft.Text(str(p.get("lugar", "-")))),
             c_quitar,
         ])
 

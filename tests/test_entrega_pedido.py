@@ -11,7 +11,7 @@ def linea(id_apartado, estado, cantidad, precio, pres=None, factor=None):
     return {'id_apartado': id_apartado, 'estado': estado, 'cantidad': str(cantidad),
             'precio_aplicado': precio, 'presentacion_nombre': pres, 'presentacion_factor': factor,
             'id_producto': id_apartado, 'nombre': f'P{id_apartado}', 'unidad': 'UND',
-            'codigo': f'C{id_apartado}', 'lugar': 'Tienda'}
+            'codigo': f'C{id_apartado}'}
 
 
 def pedido(lineas, descuento=0, envio=0, id_cliente=7, metodo='nequi'):

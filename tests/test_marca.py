@@ -20,6 +20,17 @@ def test_sin_sena():
                     assert not re.search(r'\bsena\b', f.read(), re.I), ruta
 
 
+def test_sin_empresas_fijas():
+    for carpeta, _, archivos in os.walk(os.path.join(RAIZ, 'App')):
+        if '.venv' in carpeta or '__pycache__' in carpeta:
+            continue
+        for nombre in archivos:
+            if nombre.endswith('.py'):
+                ruta = os.path.join(carpeta, nombre)
+                with open(ruta, encoding='utf-8') as f:
+                    assert not re.search(r'senaempresa|campesena', f.read(), re.I), ruta
+
+
 def test_logo_inexistente_usa_generico():
     configModel._cache = {**configModel.DEFECTOS, "logo": "assets/no_existe.png"}
     try:
@@ -40,6 +51,7 @@ def test_titulo_ventana():
 
 
 test_sin_sena()
+test_sin_empresas_fijas()
 test_logo_inexistente_usa_generico()
 test_titulo_ventana()
 print("OK")

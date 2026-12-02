@@ -295,14 +295,13 @@ def cargar_remision(id_remision):
     productos = []
 
     for detalle in detalles:
-        # Busco el producto en el catálogo para nombre, unidad y lugar
+        # Busco el producto en el catálogo para nombre y unidad
         producto = obtener_producto_por_id(detalle["id_producto"])
         productos.append({
             "id": detalle["id_producto"],
             "nombre": producto["nombre"] if producto else "Sin nombre",
             "cantidad": detalle["cantidad"],
             "unidad": producto["unidad"] if producto else "UND",
-            "lugar": producto["lugar"] if producto else "-",
         })
 
     return {

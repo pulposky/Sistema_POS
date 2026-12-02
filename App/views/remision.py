@@ -62,7 +62,7 @@ def remision(contexto: Contexto) -> Seccion:
 
     tabla = ft.DataTable(
         columns=[ft.DataColumn(ft.Text(t)) for t in (
-            "Código", "Producto", "Cantidad", "Unidad", "Precio", "Subtotal", "Empresa", "")],
+            "Código", "Producto", "Cantidad", "Unidad", "Precio", "Subtotal", "")],
         rows=[],
         border=ft.Border.all(1, ft.Colors.BLACK_26),
         border_radius=8,
@@ -89,7 +89,6 @@ def remision(contexto: Contexto) -> Seccion:
             ft.DataCell(ft.Text(str(p.get("unidad", "UND")))),
             ft.DataCell(ft.Text(f"${float(p.get('precio', 0)):,.2f}")),
             ft.DataCell(ft.Text(f"${float(p.get('subtotal', 0)):,.2f}")),
-            ft.DataCell(ft.Text(str(p.get("lugar", "-")))),
             c_quitar,
         ])
 

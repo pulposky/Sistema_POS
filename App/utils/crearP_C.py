@@ -119,16 +119,6 @@ def Crear(pagina: ft.Page, callback, tipo_tercero="cliente"):
             ft.dropdown.Option("Lt"),
         ]
     )
-    # Dropdown de empresa/proveedor del producto
-    campo_empresa = ft.Dropdown(
-        label="¿De donde viene?",
-        width=300,
-        value="SenaEmpresa",
-        options=[
-            ft.dropdown.Option("SenaEmpresa"),
-            ft.dropdown.Option("Campesena"),
-        ]
-    )
     campo_precio = ft.TextField(label="Precio", width=300)
     campo_stock  = ft.TextField(label="Stock",  width=300)
     campo_descripcion = ft.TextField(
@@ -168,7 +158,6 @@ def Crear(pagina: ft.Page, callback, tipo_tercero="cliente"):
             campo_codigo_producto,
             campo_nombre_producto,
             campo_unidad,
-            campo_empresa,
             campo_precio,
             campo_stock,
             campo_descripcion,
@@ -387,9 +376,6 @@ def Crear(pagina: ft.Page, callback, tipo_tercero="cliente"):
             pagina.update()
             return
 
-        if not campo_empresa.value.strip():
-            mensaje_producto.value = "El lugar es obligatorio"
-
         # Validar que precio y stock sean numéricos
         try:
             precio = float(campo_precio.value)
@@ -410,7 +396,6 @@ def Crear(pagina: ft.Page, callback, tipo_tercero="cliente"):
             'codigo': codigo,
             'nombre': campo_nombre_producto.value.strip(),
             'unidad': campo_unidad.value.strip(),
-            'lugar': campo_empresa.value.strip(),
             'precio': precio,
             'stock': stock,
             'descripcion': campo_descripcion.value.strip(),

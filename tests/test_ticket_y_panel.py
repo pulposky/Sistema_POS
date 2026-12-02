@@ -12,7 +12,7 @@ base = dict(
     titulo_documento="FACTURA DE VENTA", nombre_cliente="Ana", doc_cliente="123",
     nombre_usuario="Caja", metodo_pago_txt="Efectivo",
     productos=[{"nombre": "Resma", "cantidad": 1, "unidad": "UND", "precio": 10000,
-                "subtotal": 10000, "lugar": "SenaEmpresa", "id": 7}],
+                "subtotal": 10000, "id": 7}],
     total=12500, dinero_recibido=12500, cambio=0, mostrar_precios=True, es_mixto=False,
 )
 
@@ -21,7 +21,7 @@ assert "Descuento:" in con and "$3,500" in con.split("Descuento:")[1].split("\n"
 assert "Envío:" in con and "$6,000" in con.split("Envío:")[1].split("\n")[0]
 
 # El encabezado sale de la configuración del negocio, no del SENA
-assert "Mi Negocio" in con and "SENA" not in con.upper().replace("SENAEMPRESA", "")
+assert "Mi Negocio" in con and "SENA" not in con.upper()
 
 # Un nombre largo se envuelve: ninguna línea del encabezado pasa del ancho
 configModel._cache = {**configModel.DEFECTOS, "nombre_negocio": "Distribuidora de Papelería y Útiles " + "X" * 14}
@@ -30,6 +30,16 @@ encabezado = largo.split("-" * 32)[0].splitlines()
 assert all(len(l) <= 32 for l in encabezado), encabezado
 assert len([l for l in encabezado if l.strip()]) >= 3
 configModel._cache = dict(configModel.DEFECTOS)
+
+def test_ticket_sin_empresa():
+    dos = dict(base, productos=base["productos"] + [{"nombre": "Lapiz", "cantidad": 2, "unidad": "UND",
+                                                      "precio": 500, "subtotal": 1000, "id": 8}])
+    t = _crear_texto_ticket(**dos, notas="Banco: ref 123\nSegunda línea")
+    for prohibido in ("SenaEmpresa", "Campesena", "EMPRESA", "Empresa"):
+        assert prohibido not in t, prohibido
+    assert "NOTAS" in t and "Banco: ref 123" in t and "Segunda línea" in t
+    assert "NOTAS" not in _crear_texto_ticket(**dos)
+test_ticket_sin_empresa()
 
 sin = _crear_texto_ticket(**base)
 assert "Envío" not in sin
