@@ -10,7 +10,7 @@ from utils import permisos
 ADMIN = {"rol": "admin"}
 FACT = {"rol": "facturador", "permisos": {}}
 
-assert list(permisos.CATALOGO)[:3] == ["vender", "vender_sin_stock", "editar_productos"] and len(permisos.CATALOGO) == 12
+assert list(permisos.CATALOGO)[:3] == ["vender", "vender_sin_stock", "editar_productos"] and len(permisos.CATALOGO) == 11 and "ver_costos" not in permisos.CATALOGO
 assert all(permisos.tiene(ADMIN, p) for p in permisos.CATALOGO)  # test_admin_tiene_todo
 assert [p for p in permisos.CATALOGO if permisos.tiene(FACT, p)] == ["vender"]  # solo vender
 assert permisos.tiene({"rol": "facturador"}, "vender") and not permisos.tiene({"rol": "facturador"}, "credito")

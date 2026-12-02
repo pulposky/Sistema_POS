@@ -13,7 +13,6 @@ CATALOGO = {
     "ver_cierres": "Ver cierres de caja",
     "credito": "Ventas a crédito",
     "reimprimir": "Reimprimir",
-    "ver_costos": "Ver costos",
     "pedidos_web": "Pedidos web",
 }
 

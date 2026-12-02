@@ -596,7 +596,7 @@ def eliminar_factura(id_venta, devolver=None, id_turno_anula=None):
             "WHERE id_venta = %s AND estado = 'ACTIVA'", (id_turno_anula, id_venta))
         if cursor.rowcount != 1:
             raise ValueError("la venta no está activa")
-        for id_producto in devolver or []:
+        for id_producto in dict.fromkeys(devolver or []):  # sin repetidos: la suma ya junta las líneas
             # detalle_venta.cantidad ya está en unidad mínima, igual que producto.stock
             cursor.execute(
                 "UPDATE producto SET stock = stock + (SELECT COALESCE(SUM(cantidad), 0) FROM detalle_venta "

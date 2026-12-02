@@ -30,7 +30,7 @@ class CursorFalso:
 class BDFalsa:
     def __init__(self, falla=False):
         self.stock, self.lineas = {1: 10, 2: 5}, [(1, 3), (2, 2)]
-        self.estado, self.turno, self.falla = 'ACTIVA', None, False
+        self.estado, self.turno = 'ACTIVA', None
         self.falla = falla
         self.confirmada = self.revertida = False
 
@@ -68,6 +68,13 @@ def test_devolver_una_linea():
     bd = BDFalsa()
     assert correr(bd, 7, [2]) is True
     assert bd.stock == {1: 10, 2: 7}
+
+
+def test_devolver_ids_repetidos_no_duplica():
+    bd = BDFalsa()
+    bd.lineas = [(1, 3), (1, 2), (2, 2)]
+    assert correr(bd, 7, [1, 1]) is True
+    assert bd.stock == {1: 15, 2: 5}
 
 
 def test_falla_revierte():

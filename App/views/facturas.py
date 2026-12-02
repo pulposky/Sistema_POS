@@ -18,6 +18,7 @@ from controllers.actualizarDocumentosController import actualizar_documento, car
 from controllers.facturasController import (
     acciones_permitidas, anular_documento, filtrar_documentos, listar_documentos, vista_documento,
 )
+from models import bitacoraModel
 from ui.componentes import aviso, aviso_pdf, boton_accion
 from ui.shell import Seccion, Contexto
 from utils.InformeExcel import crear_informe_tabla
@@ -221,16 +222,18 @@ def facturas(contexto: Contexto) -> Seccion:
 
     def pedir_reimpresion():
         doc = estado["doc"]
-        contexto.exigir("reimprimir", lambda admin, _: reimprimir_doc(), accion="reimprimir",
-                        detalle=f"VENTA #{doc['numero']}")
+        contexto.exigir("reimprimir", lambda admin, _: reimprimir_doc(admin))
 
-    def reimprimir_doc():
+    def reimprimir_doc(admin=None):
         doc = estado["doc"]
         try:
             impreso, ruta = ventas_controller.imprimir_o_ofrecer_pdf(doc["numero"], usuario, es_copia=True)
         except Exception as err:
             print(f"Error al reimprimir {doc['numero']}: {err}")
             impreso, ruta = False, None
+        if impreso or ruta:
+            bitacoraModel.registrar(usuario.get("id_usuario"), "reimprimir", f"VENTA #{doc['numero']}",
+                                    id_autoriza=(admin or {}).get("id_usuario"))
         if impreso:
             aviso(pagina, "Ticket enviado a la impresora.", "exito")
         elif ruta:
@@ -277,11 +280,10 @@ def facturas(contexto: Contexto) -> Seccion:
         doc = estado["doc"]
         if not acciones_permitidas(doc)["editar"]:
             return
-        contexto.exigir("anular_editar", lambda admin, _: editar(doc["tipo"], doc["numero"]),
-                        accion="editar_factura", detalle=f"{doc['tipo']} #{doc['numero']}")
+        contexto.exigir("anular_editar", lambda admin, _: editar(doc["tipo"], doc["numero"], admin))
 
     # ================== EDICIÓN ==================
-    def editar(tipo, numero):
+    def editar(tipo, numero, admin=None):
         """Formulario de edición del documento (mismos campos y reglas de la antigua pantalla)."""
         try:
             datos = cargar_documento(tipo, numero)
@@ -412,6 +414,8 @@ def facturas(contexto: Contexto) -> Seccion:
                 correcto, mensaje = False, "No se pudo guardar el documento."
             aviso(pagina, mensaje, "exito" if correcto else "error")
             if correcto:
+                bitacoraModel.registrar(usuario.get("id_usuario"), "editar_factura", f"{tipo} #{numero}",
+                                        id_autoriza=(admin or {}).get("id_usuario"))
                 abrir(tipo, numero)  # vuelve a solo lectura con lo guardado
 
         pintar()
