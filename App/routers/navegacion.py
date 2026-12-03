@@ -7,6 +7,7 @@ Ninguna vista importa a otra: navegan con `contexto.ir_a("<clave>")`.
 """
 
 from views.vender import vender
+from views.cotizaciones import cotizaciones
 from views.caja import caja
 from views.pedidosWeb import pedidos_web
 from views.remision import remision
@@ -20,6 +21,7 @@ from views.adminPanel import admin_panel_view
 def registrar_secciones(shell):
     """Registra en la carcasa la fábrica de cada sección."""
     shell.registrar("vender", vender)
+    shell.registrar("cotizaciones", cotizaciones)
     shell.registrar("caja", caja)
     shell.registrar("pedidos_web", pedidos_web)
     shell.registrar("facturas", facturas)

@@ -79,6 +79,14 @@ assert len(mostradas) == 2, mostradas
 pagina.on_keyboard_event(tecla("F2"))
 assert teclas == ["F2"]
 
+# ir_a(clave, carga=...) entrega la carga a la sección que se abre, también la primera vez que se construye
+recibidas = []
+shell.registrar("cotizaciones", lambda ctx: Seccion(ft.Text("c"), al_recibir=lambda d: recibidas.append(d)))
+shell.ir_a("cotizaciones", carga={"productos": []})
+shell.ir_a("cotizaciones")
+assert recibidas == [{"productos": []}]
+shell.ir_a("vender")
+
 # Esc con un diálogo abierto lo cierra y no llega a la sección
 dialogo = ft.AlertDialog(title=ft.Text("x"))
 pagina.overlay.append(dialogo)
@@ -90,16 +98,17 @@ assert teclas == ["F2"]
 # Ctrl+1 salta al primer ítem visible
 otros = []
 shell.registrar("pedidos_web", lambda ctx: Seccion(ft.Text("web"), al_mostrar=lambda: otros.append("web")))
-pagina.on_keyboard_event(tecla("3", ctrl=True))
+pagina.on_keyboard_event(tecla("4", ctrl=True))
 assert otros == ["web"]
 # Ctrl+3 sobre la sección ya activa no hace nada (ni vuelve a llamar al_mostrar)
-pagina.on_keyboard_event(tecla("3", ctrl=True))
+pagina.on_keyboard_event(tecla("4", ctrl=True))
 assert otros == ["web"]
-# El menú: Caja va justo después de Vender, y Ctrl+1..9 llega a los nueve primeros
+# El menú: Cotizaciones y Caja van justo después de Vender, y Ctrl+1..9 llega a los nueve primeros
 from ui.shell import ITEMS_MENU
-assert [c for c, *_ in ITEMS_MENU][:3] == ["vender", "caja", "pedidos_web"]
-assert [c for c, _ in items_visibles({"rol": "admin"})][1] == "caja"
+assert [c for c, *_ in ITEMS_MENU][:4] == ["vender", "cotizaciones", "caja", "pedidos_web"]
+assert [c for c, _ in items_visibles({"rol": "admin"})][1:3] == ["cotizaciones", "caja"]
 assert dict(items_visibles({"rol": "facturador"}))["caja"] is False
+assert dict(items_visibles({"rol": "facturador"}))["cotizaciones"] is False
 nueve = []
 shell.registrar("soporte", lambda ctx: Seccion(ft.Text("s")))
 shell.ir_a = lambda clave, **kw: nueve.append(clave)

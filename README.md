@@ -211,6 +211,7 @@ Pensado para operar sin soltar el teclado, como en una caja de supermercado.
 | `F6` / `F7` | Ir a Facturas |
 | `F8` | Crear producto o cliente |
 | `F9` | Ir a Pedidos web |
+| `F12` | Guardar como cotización |
 
 ### Compras
 

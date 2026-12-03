@@ -103,6 +103,8 @@ def _carpeta_facturas(tipo=None):
             subcarpeta = "compras"
         elif "remision" in tipo:
             subcarpeta = "remisiones"
+        elif "cotizacion" in tipo:
+            subcarpeta = "cotizaciones"
         else:
             subcarpeta = "ventas"
 

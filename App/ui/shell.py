@@ -23,6 +23,8 @@ class Seccion:
     al_teclado: Callable[[ft.KeyboardEvent], bool] | None = None
     al_mostrar: Callable[[], None] | None = None
     puede_salir: Callable[[], str | None] | None = None
+    # Recibe lo que otra sección le manda con ir_a(clave, carga=...) (p. ej. una cotización en Vender)
+    al_recibir: Callable[[object], None] | None = None
 
 
 @dataclass
@@ -44,6 +46,7 @@ class Contexto:
 # (clave, texto, icono, solo_admin)
 ITEMS_MENU = [
     ("vender", "Vender", ft.Icons.POINT_OF_SALE, False),
+    ("cotizaciones", "Cotizaciones", ft.Icons.REQUEST_QUOTE, False),
     ("caja", "Caja", ft.Icons.ACCOUNT_BALANCE_WALLET, False),
     ("pedidos_web", "Pedidos web", ft.Icons.SHOPPING_BAG, False),
     ("facturas", "Facturas", ft.Icons.RECEIPT_LONG, False),
@@ -131,6 +134,7 @@ class Shell:
         self.ir_a(clave)
 
     def ir_a(self, clave, **kw):
+        carga = kw.pop("carga", None)  # va solo a la sección que se abre; nada queda guardado en la carcasa
         if clave == "salir":
             self.salir()
             return
@@ -140,7 +144,7 @@ class Shell:
             self._pintar()
             return
         if _bloqueado(self.usuario, clave) and "admin" not in kw:
-            self.exigir(SECCION_PERMISO.get(clave, "admin"), lambda admin, _: self.ir_a(clave, admin=admin),
+            self.exigir(SECCION_PERMISO.get(clave, "admin"), lambda admin, _: self.ir_a(clave, admin=admin, carga=carga),
                         accion="abrir_seccion", detalle=clave)
             return
         if clave not in self._fabricas:
@@ -155,6 +159,8 @@ class Shell:
         self._pintar()
         if self._activa.al_mostrar:
             self._activa.al_mostrar()
+        if carga is not None and self._activa.al_recibir:
+            self._activa.al_recibir(carga)
 
     def reenfocar(self):
         """Reengancha el teclado: tras abrir un PDF en otra ventana Flet deja de enviar atajos."""

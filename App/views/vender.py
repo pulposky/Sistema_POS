@@ -7,15 +7,21 @@ Sección Vender: la pantalla de caja.
   presentación en desplegable, quitar línea.
 - Ventas en espera (F4): la venta actual se aparta en una pestaña y se empieza
   otra; tocar la pestaña la retoma. Viven solo en memoria.
-- Panel derecho: cliente, subtotal, descuento, total y Cobrar (F2).
+- Panel derecho: cliente, subtotal, descuento, total, "Cotizando" y Cobrar (F2).
+  Con "Cotizando" encendido (por documento) no se pide autorización de stock al armar
+  la venta; al cobrar se piden las que falten, línea por línea.
+- Una cotización convertida llega por al_recibir y se carga como venta actual
+  (la que hubiera se aparta en espera).
 
 Atajos: F1 cliente, F2 cobrar, F3 buscar producto, F4 poner en espera,
-F5 borrar venta, F6/F7 Facturas, F8 crear producto/cliente, F9 pedidos web.
+F5 borrar venta, F6/F7 Facturas, F8 crear producto/cliente, F9 pedidos web,
+F12 guardar como cotización.
 La consulta de facturas viejas vive en la sección Facturas, no aquí.
 """
 
 import flet as ft
 
+from controllers import cotizacionesController as cotizaciones_controller
 from controllers import ventasController as ventas_controller
 from controllers.esperaController import DocumentosEnEspera
 from models import cajaModel
@@ -27,11 +33,12 @@ from utils.buscarCliente import buscar_cliente_view
 from utils.buscarProducto import buscar_producto_view
 from utils.cajaDialogos import cerrar_caja, revisar_caja
 from utils.crearP_C import Crear
+from utils import generarFactura, pdfCotizacion
 from utils.metodoPago import metodo_pago_view
 
 
 def _venta_nueva() -> dict:
-    return {"productos": [], "cliente": None}
+    return {"productos": [], "cliente": None, "cotizando": False}
 
 
 def _abrir_dialogo(pagina, dialogo):
@@ -60,6 +67,7 @@ def vender(contexto: Contexto) -> Seccion:
     texto_subtotal = ft.Text("Subtotal: $0.00", size=15)
     texto_descuento = ft.Text("Descuento: $0.00", size=15)
     texto_total = ft.Text("$0.00", size=34, weight=ft.FontWeight.BOLD)
+    cotizando = ft.Switch(label="Cotizando", on_change=lambda e: espera.actual.update(cotizando=e.control.value))
 
     tabla = ft.DataTable(
         columns=[ft.DataColumn(ft.Text(t)) for t in (
@@ -129,9 +137,13 @@ def vender(contexto: Contexto) -> Seccion:
         return sum(float(p["cantidad"]) * float(p.get("factor") or 1) for p in espera.actual["productos"]
                    if p is not linea and (p.get("id_producto") or p.get("id")) == clave)
 
-    def pedir_stock(linea, cantidad, factor, al_ok):
+    def pedir_stock(linea, cantidad, factor, al_ok, forzar=False):
         """Si pasa el stock pide autorización y motivo; si se cancela no llama a al_ok.
-        Sin pedirla, quita la marca anterior cuando ya cabe en el stock."""
+        Sin pedirla, quita la marca anterior cuando ya cabe en el stock.
+        Cotizando no pide nada, salvo con forzar (al cobrar)."""
+        if espera.actual.get("cotizando") and not forzar:
+            al_ok()
+            return
         otras = otras_unidades(linea)
         candidata = dict(linea, factor=factor)
         if not ventas_controller.necesita_autorizacion_stock(candidata, cantidad, otras):
@@ -203,6 +215,7 @@ def vender(contexto: Contexto) -> Seccion:
         ]
 
         cliente = venta["cliente"]
+        cotizando.value = bool(venta.get("cotizando"))
         nombre_cliente.value = (f"{cliente.get('nombre', 'Sin nombre')} - {cliente.get('rol', 'Sin rol')}"
                                 if cliente else "Consumidor final")
 
@@ -233,7 +246,8 @@ def vender(contexto: Contexto) -> Seccion:
             pintar()
 
         total = float(producto.get("cantidad", 1)) + otras
-        if not ventas_controller.necesita_autorizacion_stock(producto, producto.get("cantidad", 1), otras):
+        if (espera.actual.get("cotizando")
+                or not ventas_controller.necesita_autorizacion_stock(producto, producto.get("cantidad", 1), otras)):
             agregar()
             return
 
@@ -371,12 +385,57 @@ def vender(contexto: Contexto) -> Seccion:
             return
         if dialogo_pago is not None and dialogo_pago.open:  # F2 o clic repetido
             return
-        # Un cambio escrito sin Enter no cuenta: se redibuja para que lo visible sea lo que se cobra
-        pintar()
-        dialogo_pago = metodo_pago_view(
-            pagina, total_de(doc), lambda pago: guardar_venta(doc, pago), exigir=contexto.exigir,
-        )
-        _abrir_dialogo(pagina, dialogo_pago)
+        # Las líneas armadas cotizando o venidas de una cotización pueden deber la autorización de stock
+        pendientes = [l for l in doc["productos"]
+                      if ventas_controller.necesita_autorizacion_stock(l, l["cantidad"], otras_unidades(l))]
+
+        def seguir():
+            nonlocal dialogo_pago
+            if pendientes:  # si se cancela una, no se cobra
+                linea = pendientes.pop(0)
+                pedir_stock(linea, linea["cantidad"], float(linea.get("factor") or 1), seguir, forzar=True)
+                return
+            if espera.actual is not doc or not esta_abierta(doc):  # no se cobra otro documento
+                aviso(pagina, "La venta cambió mientras se autorizaba: vuelve a cobrar.", "info")
+                return
+            # Un cambio escrito sin Enter no cuenta: se redibuja para que lo visible sea lo que se cobra
+            pintar()
+            dialogo_pago = metodo_pago_view(
+                pagina, total_de(doc), lambda pago: guardar_venta(doc, pago), exigir=contexto.exigir,
+            )
+            _abrir_dialogo(pagina, dialogo_pago)
+
+        seguir()
+
+    def guardar_cotizacion():
+        doc = espera.actual
+        if not doc["productos"]:
+            aviso(pagina, "Agrega productos antes de cotizar.", "info")
+            return
+        pintar()  # lo que se guarda es lo que se ve
+
+        def respuesta(si):
+            if not si or not esta_abierta(doc):
+                return
+            try:
+                numero = cotizaciones_controller.guardar(doc["productos"], doc["cliente"], usuario)
+            except Exception as err:
+                print(f"Error al guardar la cotización: {err}")
+                aviso(pagina, "No fue posible guardar la cotización (¿base de datos sin conexión?).", "error")
+                return
+            cerrar_venta(doc)
+            pintar()
+            aviso(pagina, f"Cotización #{numero} guardada.", "exito")
+            try:
+                generarFactura._abrir_archivo(pdfCotizacion.generar(numero))
+                contexto.reenfocar()  # el PDF se abrió en otra ventana
+            except Exception as err:
+                print(f"Cotización {numero} guardada; falló el PDF: {err}")
+                aviso(pagina, f"Cotización #{numero} guardada, pero no se pudo generar el PDF.", "info")
+            pagina.run_task(enfocar_buscador)
+
+        confirmar(pagina, "¿Guardar la venta como cotización? La pantalla queda limpia y el stock no se toca.",
+                  respuesta)
 
     # ---------------- OTROS ----------------
     def cerrar_caja_actual(e=None):
@@ -404,6 +463,7 @@ def vender(contexto: Contexto) -> Seccion:
         "F7": lambda: contexto.ir_a("facturas"),
         "F8": crear_producto_o_cliente,
         "F9": lambda: contexto.ir_a("pedidos_web"),
+        "F12": guardar_cotizacion,
     }
 
     def teclado(e: ft.KeyboardEvent) -> bool:
@@ -426,6 +486,7 @@ def vender(contexto: Contexto) -> Seccion:
         boton("Crear P/C", ft.Icons.PERSON_ADD, "F8"),
         boton("Pedidos web", ft.Icons.SHOPPING_BAG, "F9"),
         boton("Facturas", ft.Icons.RECEIPT_LONG, "F6"),
+        boton("Cotizar", ft.Icons.REQUEST_QUOTE, "F12"),
         boton("Borrar", ft.Icons.DELETE, "F5", "borrar"),
         boton_accion("Cerrar caja", ft.Icons.LOCK, cerrar_caja_actual),
     ], wrap=True, spacing=6)
@@ -455,6 +516,7 @@ def vender(contexto: Contexto) -> Seccion:
             ft.Divider(),
             ft.Text("Total", size=13, color=ft.Colors.GREY),
             texto_total,
+            cotizando,
             boton("Cobrar", ft.Icons.PAYMENTS, "F2", "cobrar"),
         ], spacing=10),
     )
@@ -466,6 +528,14 @@ def vender(contexto: Contexto) -> Seccion:
         pagina.run_task(enfocar_buscador)
         revisar_caja(contexto)  # sin caja abierta, ofrece abrirla antes de vender
 
+    def al_recibir(datos):
+        """Una cotización convertida: pasa a ser la venta actual (la que hubiera se aparta en espera)."""
+        if espera.actual["productos"]:
+            espera.poner_en_espera()
+        espera.actual.update(productos=datos["productos"], cliente=datos["cliente"])
+        pintar()
+        pagina.run_task(enfocar_buscador)
+
     def puede_salir():
         avisos = []
         if espera.actual["productos"]:
@@ -476,4 +546,4 @@ def vender(contexto: Contexto) -> Seccion:
         return " ".join(avisos) or None
 
     return Seccion(contenido=contenido, al_teclado=teclado, al_mostrar=al_mostrar,
-                   puede_salir=puede_salir)
+                   puede_salir=puede_salir, al_recibir=al_recibir)

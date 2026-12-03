@@ -40,7 +40,7 @@ from models.ventasModel import (
     resumen_pedido,
 )
 from models import bitacoraModel, cajaModel, ventasModel
-from controllers import cajaController
+from controllers import cajaController, cotizacionesController
 from utils.permisos import tope_descuento
 from utils.generarFactura import generar_factura_pdf, imprimir_factura_datos
 
@@ -643,6 +643,13 @@ def confirmar_factura(pago, productos, cliente, usuario):
     if not id_factura:
         return None
 
+    # Lo que vino de una cotización la deja CONVERTIDA; si falla, el ticket sale igual y la venta se cierra
+    try:
+        for id_cotizacion in {l["origen_cotizacion"] for l in productos if l.get("origen_cotizacion")}:
+            cotizacionesController.marcar_convertida(id_cotizacion, id_factura, usuario.get("id_usuario"))
+    except Exception as err:
+        print(f"Venta {id_factura} guardada; no se pudo marcar la cotización: {err}")
+
     # La venta ya está guardada: nada de aquí en adelante puede lanzar, o la venta
     # quedaría abierta en pantalla y se podría cobrar (y descontar stock) otra vez.
     impreso, ruta_pdf = False, None
@@ -670,7 +677,9 @@ def confirmar_factura(pago, productos, cliente, usuario):
                     f"Venta #{id_factura}: {nombre} x{linea.get('cantidad')} (stock previo {linea.get('stock')})",
                     id_autoriza=linea.get("id_autoriza_stock"), motivo=linea.get("motivo"))
             tope = tope_descuento(usuario)
-            if tope is not None and float(linea.get("descuento") or 0) > tope:
+            ya_anotado = (linea.get("origen_cotizacion")  # el descuento de una cotización se anotó al cotizar
+                          and float(linea.get("descuento") or 0) <= float(linea.get("descuento_autorizado") or 0))
+            if tope is not None and float(linea.get("descuento") or 0) > tope and not ya_anotado:
                 bitacoraModel.registrar(
                     usuario.get("id_usuario"), "descuento",
                     f"Venta #{id_factura}: {nombre} al {float(linea['descuento']):g}%",
