@@ -93,8 +93,8 @@ def buscar_candidatos(consulta):
             "FROM producto_presentacion pp WHERE pp.id_producto = p.id_producto AND pp.activo = 1) "
             "AS presentaciones_texto "
             "FROM producto p WHERE p.nombre LIKE %s OR p.codigo LIKE %s OR p.categoria LIKE %s "
-            "LIMIT 500",
-            (patron, patron, patron),
+            "ORDER BY (p.codigo = %s) DESC, p.nombre LIMIT 500",  # el código exacto nunca queda fuera del tope
+            (patron, patron, patron, consulta.strip()),
         )
         return cursor.fetchall()
     finally:
