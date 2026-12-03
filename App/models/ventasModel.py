@@ -16,6 +16,7 @@ from datetime import datetime
 
 # Importa la función de conexión a la base de datos MySQL
 from database.bd import conectar
+from utils.textoBusqueda import normalizar
 
 
 # =====================================================
@@ -71,6 +72,49 @@ def buscar_producto(nombre):
 
     # Retorna la lista de productos encontrados (puede ser lista vacía)
     return resultado
+
+
+def buscar_candidatos(consulta):
+    """
+    Candidatos de la búsqueda F3: productos cuyo nombre, código o categoría contienen la
+    primera palabra de la consulta (sin tildes; la collation de la base ignora tildes y
+    mayúsculas). El filtro de las demás palabras y el orden los hace utils.textoBusqueda.ordenar.
+    Cada producto trae `presentaciones_texto` ("Caja x10 · Par") con sus presentaciones activas.
+    """
+    palabras = normalizar(consulta).split()
+    conexion = conectar()
+    if not palabras or not conexion:
+        return []
+    cursor = conexion.cursor(dictionary=True)
+    try:
+        patron = "%" + palabras[0].replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+        cursor.execute(
+            "SELECT p.*, (SELECT GROUP_CONCAT(pp.nombre ORDER BY pp.orden, pp.id SEPARATOR ' · ') "
+            "FROM producto_presentacion pp WHERE pp.id_producto = p.id_producto AND pp.activo = 1) "
+            "AS presentaciones_texto "
+            "FROM producto p WHERE p.nombre LIKE %s OR p.codigo LIKE %s OR p.categoria LIKE %s "
+            "LIMIT 500",
+            (patron, patron, patron),
+        )
+        return cursor.fetchall()
+    finally:
+        cursor.close()
+        conexion.close()
+
+
+def listar_categorias():
+    """Categorías en uso en el catálogo (no hay tabla aparte), sin repetir y ordenadas."""
+    conexion = conectar()
+    if not conexion:
+        return []
+    cursor = conexion.cursor()
+    try:
+        cursor.execute("SELECT DISTINCT categoria FROM producto "
+                       "WHERE categoria IS NOT NULL AND categoria <> '' ORDER BY categoria")
+        return [fila[0] for fila in cursor.fetchall()]
+    finally:
+        cursor.close()
+        conexion.close()
 
 
 # =====================================================

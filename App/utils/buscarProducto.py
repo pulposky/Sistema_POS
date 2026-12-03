@@ -1,32 +1,30 @@
+import asyncio
 import math
 
 import flet as ft
 from models import bitacoraModel
-from models.ventasModel import buscar_producto, actualizar_producto
+from models.ventasModel import buscar_candidatos, listar_categorias, actualizar_producto
 from utils.notificaciones import mostrar_notificacion
+from utils.textoBusqueda import ordenar
 from controllers import ventasController as ventas_controller
 
 # ============================================================================
-# MÓDULO DE BÚSQUEDA Y SELECCIÓN DE PRODUCTOS
+# MÓDULO DE BÚSQUEDA Y SELECCIÓN DE PRODUCTOS (F3)
 # ============================================================================
-# Diálogo modal que permite buscar productos en la base de datos por nombre,
-# seleccionar uno, opcionalmente editarlo antes de usar, y especificar la
-# cantidad a vender.
+# Diálogo modal (~80 % de la ventana) que busca mientras se escribe (250 ms
+# después de dejar de teclear), sin tildes ni mayúsculas, con todas las
+# palabras en nombre, código o categoría (utils/textoBusqueda.py).
 #
-# Flujo del diálogo (máquina de estados):
-#   1. "buscar"     → El usuario escribe en el campo de búsqueda y presiona Enter.
-#   2. "resultados" → Se muestran los productos encontrados como botones.
-#   3. "opciones"   → Selecciona un producto y elige entre "Usar sin editar" o "Editar".
-#   4. "edicion"    → Si eligió editar, muestra un formulario con los campos del producto.
-#   5. "cantidad"   → Se ingresa la cantidad del producto a vender.
+# Flujo (fase):
+#   1. "buscar"   → campo arriba y filas de resultados; ↑/↓ mueven, Enter elige,
+#                   F4 edita el producto marcado (pide editar_productos), Esc cierra.
+#   2. "edicion"  → formulario con los campos del producto.
+#   3. "cantidad" → se ingresa la cantidad del producto a vender.
 #
 # La carcasa (ui/shell.py) le pasa el teclado mientras está abierto
-# (dialog.al_teclado) para manejar Escape, Enter y flechas.
-#
-# Dependencias:
-#   - models.ventasModel: funciones buscar_producto() y actualizar_producto().
-#   - utils.notificaciones: para mostrar confirmaciones de edición.
+# (dialog.al_teclado).
 # ============================================================================
+
 
 
 # =========================================================
@@ -55,25 +53,19 @@ def buscar_producto_view(pagina: ft.Page, agregar_producto_a_tabla, mostrar_prec
 
     # ---------------- ESTADO ----------------
 
-    # Lista de productos encontrados en la base de datos
+    # Productos encontrados (ya filtrados y ordenados) y el marcado con el teclado
     productos_encontrados = []
-
-    # Posicion del producto seleccionado con el teclado
     index_seleccionado = 0
 
-    # Fase actual del dialogo: buscar, resultados, opciones, edición o cantidad
+    # Fase actual: buscar, edicion o cantidad
     fase = "buscar"
 
-    # Producto que el usuario selecciona antes de escribir cantidad
+    # Producto elegido antes de escribir la cantidad (y su copia editable)
     producto_seleccionado = None
     producto_datos_editables = {}
 
-
     # Evita que el dialogo se cierre mas de una vez
     dialogo_cerrado = False
-
-    # Lista de botones que representan los productos encontrados
-    botones_resultado = []
 
     # Evita agregar el mismo producto dos veces
     producto_confirmado = False
@@ -81,22 +73,23 @@ def buscar_producto_view(pagina: ft.Page, agregar_producto_a_tabla, mostrar_prec
     # Administrador que autorizó editar (None si el usuario tenía el permiso)
     autorizo = None
 
+    # Búsqueda pendiente (se cancela si el usuario sigue escribiendo)
+    busqueda_pendiente = None
+
+    # Tamaño del diálogo: ~80 % de la ventana
+    ancho = int((getattr(pagina, "width", None) or 1100) * 0.8)
+    alto = int((getattr(pagina, "height", None) or 800) * 0.8)
+
     # -------- CONTROLES --------
 
-    # Campo donde el usuario escribe el nombre del producto
+    # Campo donde el usuario escribe nombre, código o categoría
     campo_busqueda = ft.TextField(
-        label="Buscar producto por nombre",
-        width=340,
+        label="Buscar por nombre, código o categoría",
+        expand=True,
         autofocus=True,
-
-        # Cuando cambia el texto limpio los resultados anteriores
-        on_change=lambda e: limpiar_resultados(),
-
-        # Si intenta tomar foco en resultados, lo regreso al producto seleccionado
-        on_focus=lambda _: pagina.run_task(enfocar_producto, index_seleccionado) if fase == "resultados" else None,
-
-        # Enter en este campo ejecuta la busqueda
-        on_submit=lambda e: actualizar_resultados()
+        on_change=lambda e: programar_busqueda(),
+        # Enter elige el producto marcado
+        on_submit=lambda e: seleccionar_producto(),
     )
 
     # Campo donde el usuario escribe la cantidad del producto seleccionado
@@ -110,14 +103,8 @@ def buscar_producto_view(pagina: ft.Page, agregar_producto_a_tabla, mostrar_prec
         on_submit=lambda e: confirmar_cantidad()
     )
 
-    # Contenedor donde se muestran los botones de productos encontrados
-    resultados_container = ft.Column(
-        scroll=ft.ScrollMode.AUTO,
-        # Sin una altura fija la lista puede crecer para mostrar todas las
-        # coincidencias. Antes quedaba limitada a unas cinco filas y obligaba
-        # a recorrer el resto con las flechas.
-        spacing=4,
-    )
+    # Filas de resultados
+    resultados_container = ft.Column(scroll=ft.ScrollMode.AUTO, spacing=2, expand=True)
 
     # Texto para mostrar mensajes de ayuda o errores
     mensaje = ft.Text("", size=12, color="red")
@@ -128,40 +115,8 @@ def buscar_producto_view(pagina: ft.Page, agregar_producto_a_tabla, mostrar_prec
     campo_precio = ft.TextField(label="Precio", width=340)
     campo_stock = ft.TextField(label="Stock", width=340)
     campo_descripcion = ft.TextField(label="Descripción", width=340, multiline=True, min_lines=2, max_lines=4)
-    # Lista de categorías disponibles para los productos
-    categoria_options = [
-        "Abonos y Sustratos",
-        "Frutas y Hortalizas",
-        "Cereales, Granos y Forrajes",
-        "Material Vegetal y Flores",
-        "Embutidos y Cárnicos",
-        "Bebidas y Refrescos",
-        "Salsas y Conservas",
-        "Lácteos y Derivados",
-        "Repostería, Dulces y Licores",
-        "Pecuario y Acuícola",
-    ]
-    campo_categoria = ft.Dropdown(
-        label="Categoría",
-        width=340,
-        options=[ft.dropdown.Option(item) for item in categoria_options],
-    )
-
-    # Panel de solo lectura que muestra los datos del producto seleccionado
-    # antes de decidir si se usa o se edita
-    info_producto = ft.Column(
-        [
-            ft.Text("Datos del producto seleccionado", size=14, weight="bold"),
-            ft.Text("", size=13),  # nombre
-            ft.Text("", size=13),  # unidad
-            ft.Text("", size=13),  # precio
-            ft.Text("", size=13),  # stock
-            ft.Text("", size=13),  # descripción
-            ft.Text("", size=13),  # categoría
-        ],
-        visible=False,
-        spacing=6,
-    )
+    # Categorías en uso en el catálogo (se llenan al abrir el formulario)
+    campo_categoria = ft.Dropdown(label="Categoría", width=340, options=[])
 
     # Formulario editable con los campos del producto para modificar antes de usar
     form_edicion = ft.Column(
@@ -172,60 +127,6 @@ def buscar_producto_view(pagina: ft.Page, agregar_producto_a_tabla, mostrar_prec
         visible=False,
         spacing=10,
     )
-
-    # Botones de opciones: "Usar sin editar" o "Editar →"
-    botones_opciones = ft.Row(
-        [
-            ft.Button(
-                      "Usar sin editar ✓", width=230, bgcolor=ft.Colors.AMBER,
-                      color=ft.Colors.BLACK,
-                      style=ft.ButtonStyle(
-                          bgcolor={
-                              ft.ControlState.DEFAULT: ft.Colors.AMBER,
-                              ft.ControlState.HOVERED: ft.Colors.AMBER_800,
-                              ft.ControlState.FOCUSED: ft.Colors.AMBER_800,
-                          },
-                          color={
-                              ft.ControlState.DEFAULT: ft.Colors.BLACK,
-                              ft.ControlState.HOVERED: ft.Colors.WHITE,
-                              ft.ControlState.FOCUSED: ft.Colors.WHITE,
-                          },
-                          side={
-                              ft.ControlState.HOVERED: ft.BorderSide(3, ft.Colors.BLACK),
-                              ft.ControlState.FOCUSED: ft.BorderSide(3, ft.Colors.BLACK),
-                          },
-                          elevation={
-                              ft.ControlState.DEFAULT: 2,
-                              ft.ControlState.HOVERED: 8,
-                              ft.ControlState.FOCUSED: 8,
-                          },
-                          animation_duration=150,
-                      ),
-                      on_click=lambda _: usar_producto_sin_editar()),
-            ft.Button("Editar →", width=180, bgcolor=ft.Colors.BLUE,
-                      color=ft.Colors.WHITE,
-                      style=ft.ButtonStyle(
-                          bgcolor={
-                              ft.ControlState.DEFAULT: ft.Colors.BLUE,
-                              ft.ControlState.HOVERED: ft.Colors.BLUE_900,
-                              ft.ControlState.FOCUSED: ft.Colors.BLUE_900,
-                          },
-                          side={
-                              ft.ControlState.HOVERED: ft.BorderSide(3, ft.Colors.BLACK),
-                              ft.ControlState.FOCUSED: ft.BorderSide(3, ft.Colors.BLACK),
-                          },
-                          elevation={
-                              ft.ControlState.DEFAULT: 2,
-                              ft.ControlState.HOVERED: 8,
-                              ft.ControlState.FOCUSED: 8,
-                          },
-                          animation_duration=150,
-                      ),
-                      on_click=lambda _: pedir_edicion()),
-        ], visible=False, spacing=10, alignment=ft.MainAxisAlignment.CENTER,
-    )
-
-    botones_opciones.controls[1].visible = exigir is not None  # "Editar" solo si hay cómo pedir permiso
 
     # Botones de edición: "Confirmar ✓" o "Cancelar ✗"
     botones_edicion = ft.Row(
@@ -275,286 +176,106 @@ def buscar_producto_view(pagina: ft.Page, agregar_producto_a_tabla, mostrar_prec
 
     # -------- FUNCIONES --------
 
-    def limpiar_resultados():
-        """
-        Reinicia el estado del diálogo a la fase de búsqueda.
-        Limpia la lista de resultados, oculta paneles secundarios
-        y restaura el campo de búsqueda.
-        """
-        nonlocal productos_encontrados, index_seleccionado, fase, botones_resultado
+    def programar_busqueda():
+        """Busca 250 ms después de la última tecla, cancelando la búsqueda pendiente."""
+        nonlocal busqueda_pendiente
+        if busqueda_pendiente:
+            busqueda_pendiente.cancel()
+        busqueda_pendiente = pagina.run_task(buscar_tarde)
 
-        # Reinicio datos de busqueda
-        productos_encontrados = []
-        botones_resultado = []
-        index_seleccionado = 0
-        fase = "buscar"
+    def texto_suficiente(texto):
+        """Desde 1 carácter si es un código numérico; desde 2 si es texto."""
+        return len(texto) >= (1 if texto.isdigit() else 2)
 
-        # Activo otra vez el campo por si estaba bloqueado
-        campo_busqueda.disabled = False
-        campo_busqueda.visible = True
-
-        # Limpio la lista visual
-        resultados_container.controls.clear()
-        resultados_container.visible = True
-        info_producto.visible = False
-        form_edicion.visible = False
-        botones_opciones.visible = False
-        botones_edicion.visible = False
-        campo_cantidad.visible = False
-        mensaje.value = "Presiona Enter para buscar"
-        pagina.update()
-
-    async def enfocar_producto(posicion=0):
-        """
-        Coloca el foco en un botón de producto específico.
-        Se ejecuta de forma asíncrona porque el foco puede fallar
-        si el diálogo se cerró mientras se esperaba.
-        """
-        if botones_resultado and 0 <= posicion < len(botones_resultado):
-            try:
-                await botones_resultado[posicion].focus()
-            except RuntimeError:
-                # La página o el diálogo se cerró mientras se esperaba el
-                # foco. No hay nada que actualizar en ese caso.
-                return
-
-    def marcar_producto(posicion):
-        """
-        Marca un producto como seleccionado sin redibujar la lista.
-        Esto evita invalidar las referencias de foco cuando se mantiene
-        pulsada una flecha.
-        """
-        nonlocal index_seleccionado
-
-        # Solo marco productos en la fase de resultados
-        if fase != "resultados" or not productos_encontrados:
+    async def buscar_tarde():
+        texto = campo_busqueda.value.strip()
+        await asyncio.sleep(0.25)
+        if not texto_suficiente(texto):
+            mostrar_resultados([], "")
             return
+        try:
+            encontrados = ordenar(await asyncio.to_thread(buscar_candidatos, texto), texto)
+        except Exception as err:
+            mensaje.value = f"Error en busqueda: {err}"
+            pagina.update()
+            return
+        if campo_busqueda.value.strip() == texto:  # el usuario no siguió escribiendo
+            mostrar_resultados(encontrados, texto)
 
-        # No se vuelve a pintar toda la lista al cambiar el foco. Al mantener
-        # una flecha pulsada, redibujar los botones invalida sus referencias y
-        # genera tareas de foco pendientes.
-        if index_seleccionado != posicion:
-            index_seleccionado = posicion
+    def buscar_ahora(texto):
+        """Búsqueda inmediata (texto inicial de Vender)."""
+        try:
+            mostrar_resultados(ordenar(buscar_candidatos(texto), texto) if texto_suficiente(texto) else [], texto)
+        except Exception as err:
+            mensaje.value = f"Error en busqueda: {err}"
 
-    def hover_producto(e, posicion):
-        """Marca y enfoca un producto cuando el mouse pasa por encima."""
-        if e.data == "true":
-            marcar_producto(posicion)
-            pagina.run_task(enfocar_producto, posicion)
+    def mostrar_resultados(encontrados, texto):
+        nonlocal productos_encontrados, index_seleccionado
+        productos_encontrados = encontrados
+        index_seleccionado = 0
+        mensaje.value = "No se encontraron productos" if texto and not encontrados else ""
+        renderizar_resultados()
 
-    def mover_foco_producto(nuevo_index):
-        """
-        Mueve la selección entre productos con las flechas del teclado.
-        Redibuja la lista para resaltar el producto seleccionado.
-        """
+    def marcar(posicion):
+        """Marca una fila (flechas o mouse) y la deja a la vista."""
         nonlocal index_seleccionado
-
-        # Si no hay productos no hago nada
         if not productos_encontrados:
             return
-
-        # Limito el indice para que no se salga de la lista
-        index_seleccionado = max(0, min(nuevo_index, len(productos_encontrados) - 1))
-
-        # Pinto otra vez y enfoco el producto seleccionado
+        index_seleccionado = max(0, min(posicion, len(productos_encontrados) - 1))
         renderizar_resultados()
-        pagina.run_task(enfocar_producto, index_seleccionado)
+        pagina.run_task(mostrar_fila, index_seleccionado)
+
+    async def mostrar_fila(posicion):
+        try:
+            await resultados_container.scroll_to(scroll_key=str(posicion), duration=100)
+        except Exception:
+            pass  # el diálogo se cerró o no hay scroll: nada que mover
 
     def renderizar_resultados():
-        """
-        Dibuja los productos encontrados como botones dentro del contenedor
-        de resultados. Cada botón muestra: número de posición, nombre y
-        precio/unidad.
-        """
-        nonlocal botones_resultado
-
-        # Limpio botones anteriores
+        """Una fila por producto: nombre, código, categoría, presentaciones, precio y stock."""
         resultados_container.controls.clear()
-        botones_resultado = []
-
-        # Si no encontro productos muestro mensaje
-        if not productos_encontrados:
-            mensaje.value = "No se encontraron productos"
-            pagina.update()
-            return
-
-        mensaje.value = ""
-
-        # Creo un boton por cada producto encontrado
         for i, prod in enumerate(productos_encontrados):
-
-            unidad = prod.get('unidad', 'UND')
-
-            # Calcula el precio final aplicando la oferta vigente del producto,
-            # para mostrar el descuento correcto en los resultados de búsqueda.
-            precio_mostrar = ventas_controller.calcular_precio_oferta(
-                prod.get('precio', 0),
-                prod.get('descuento', 0),
-                prod.get('fecha_inicio_oferta'),
-                prod.get('fecha_fin_oferta'),
-            )
-
-            # Muestro precio (con oferta aplicada) o solo unidad según la configuración
-            detalle_producto = (
-                f"${precio_mostrar:,.2f} / {unidad}"
-                if mostrar_precio
-                else str(unidad)
-            )
-
-            # Boton del producto con layout: [número] nombre  precio/unidad
-            btn = ft.Button(
-                content=ft.Row([
-                    ft.Text(f"[{i + 1}]", size=12, width=30),
-                    ft.Text(
-                        prod.get('nombre', 'Sin nombre'),
-                        expand=True,
-                        color=ft.Colors.BLACK
-                    ),
-                    ft.Text(
-                        detalle_producto,
-                        size=12,
-                        width=110,
-                        color=ft.Colors.BLACK
-                    )
-                ]),
-                width=440,
-                height=30,
-                bgcolor=ft.Colors.WHITE,
-                color=ft.Colors.BLACK,
-
-                # Estilo azul cuando el boton tiene hover o foco
-                style=ft.ButtonStyle(
-                    bgcolor={
-                        ft.ControlState.HOVERED: ft.Colors.BLUE,
-                        ft.ControlState.FOCUSED: ft.Colors.BLUE,
-                        ft.ControlState.DEFAULT: ft.Colors.WHITE,
-                    },
-                    color={
-                        ft.ControlState.HOVERED: ft.Colors.WHITE,
-                        ft.ControlState.FOCUSED: ft.Colors.WHITE,
-                        ft.ControlState.DEFAULT: ft.Colors.BLACK,
-                    },
-                    overlay_color=ft.Colors.BLUE_700,
-                    shape=ft.RoundedRectangleBorder(radius=5),
-                ),
-
-                # Eventos del boton de producto
-                on_focus=lambda _, pos=i: marcar_producto(pos),
-                on_hover=lambda e, pos=i: hover_producto(e, pos),
-                on_click=lambda _, pos=i: seleccionar_producto(pos)
-            )
-
-            # Guardo el boton para poder enfocarlo con el teclado
-            botones_resultado.append(btn)
-
-            # Agrego el boton a la lista visual
-            resultados_container.controls.append(btn)
-
+            unidad = prod.get('unidad') or 'UND'
+            precio = ventas_controller.calcular_precio_oferta(
+                prod.get('precio', 0), prod.get('descuento', 0),
+                prod.get('fecha_inicio_oferta'), prod.get('fecha_fin_oferta'))
+            stock = float(prod.get('stock') or 0)
+            columnas = [
+                ft.Text(prod.get('nombre') or 'Sin nombre', expand=True, weight="bold"),
+                ft.Text(str(prod.get('codigo') or ''), size=12, width=110),
+                ft.Text(str(prod.get('categoria') or ''), size=12, width=150),
+                ft.Text(prod.get('presentaciones_texto') or unidad, size=12, width=140),
+            ]
+            if mostrar_precio:
+                columnas.append(ft.Text(f"${precio:,.2f}", size=12, width=90, text_align=ft.TextAlign.RIGHT))
+            columnas.append(ft.Text(f"{stock:g}", size=12, width=60, text_align=ft.TextAlign.RIGHT,
+                                    color=ft.Colors.RED if stock <= 0 else None))
+            resultados_container.controls.append(ft.Container(
+                ft.Row(columnas), key=str(i), padding=ft.Padding.symmetric(horizontal=8, vertical=6),
+                border_radius=5, ink=True,
+                bgcolor=ft.Colors.BLUE_100 if i == index_seleccionado else None,
+                on_click=lambda _, pos=i: seleccionar_producto(pos)))
         pagina.update()
-
-    def actualizar_resultados():
-        """
-        Ejecuta la búsqueda en la base de datos según el texto escrito
-        por el usuario. Actualiza la lista de resultados y cambia la
-        fase del diálogo.
-        """
-        nonlocal productos_encontrados, index_seleccionado, fase, botones_resultado
-
-        # Tomo el texto escrito por el usuario
-        texto = campo_busqueda.value.strip()
-
-        # Si esta vacio limpio todo y no busco
-        if len(texto) < 1:
-            resultados_container.controls.clear()
-            productos_encontrados = []
-            botones_resultado = []
-            index_seleccionado = 0
-            fase = "buscar"
-            campo_busqueda.disabled = False
-            mensaje.value = ""
-            pagina.update()
-            return
-
-        try:
-            # Consulto productos en la base de datos
-            productos_db = buscar_producto(texto)
-            productos_encontrados = productos_db if productos_db else []
-
-            # Inicio la seleccion en el primer producto
-            index_seleccionado = 0
-
-            # Si hay productos paso a resultados, si no sigo en buscar
-            fase = "resultados" if productos_encontrados else "buscar"
-
-            # Bloqueo el campo de busqueda cuando ya hay resultados
-            campo_busqueda.disabled = bool(productos_encontrados)
-
-            # Pinto la lista de productos
-            renderizar_resultados()
-
-        except Exception as err:
-            # Muestro errores de la busqueda
-            mensaje.value = f"Error en busqueda: {str(err)}"
-            pagina.update()
 
     def seleccionar_producto(posicion=None):
-        """
-        Selecciona un producto de la lista y pasa a la fase de opciones
-        donde el usuario puede elegir usarlo sin editar o editarlo.
-        """
-        nonlocal producto_seleccionado, producto_datos_editables, fase, index_seleccionado
-
-        # Si llega una posicion por click la uso como seleccion actual
+        """Elige el producto marcado y pasa a la cantidad."""
+        nonlocal producto_seleccionado, producto_datos_editables, index_seleccionado
         if posicion is not None:
             index_seleccionado = posicion
-
-        # Valido que exista un producto seleccionado
-        if not productos_encontrados or index_seleccionado >= len(productos_encontrados):
+        if fase != "buscar" or index_seleccionado >= len(productos_encontrados):
             return
-
-        # Guardo el producto seleccionado
         producto_seleccionado = productos_encontrados[index_seleccionado]
         producto_datos_editables = producto_seleccionado.copy()
+        mostrar_cantidad()
 
-        mostrar_opciones_edicion()
-
-    def mostrar_opciones_edicion():
-        """
-        Muestra los datos del producto seleccionado en un panel de solo
-        lectura, con los botones "Usar sin editar" y "Editar →".
-        """
-        nonlocal fase
-
-        fase = "opciones"
-        # Cargo los datos del producto en el panel informativo
-        info_producto.controls[1].value = f"Nombre: {producto_datos_editables.get('nombre', '')}"
-        info_producto.controls[2].value = f"Unidad: {producto_datos_editables.get('unidad', '')}"
-        # Precio base y, si hay oferta vigente, el precio final con el descuento aplicado
-        _base = float(producto_datos_editables.get('precio', 0))
-        _fin = ventas_controller.calcular_precio_oferta(
-            _base,
-            producto_datos_editables.get('descuento', 0),
-            producto_datos_editables.get('fecha_inicio_oferta'),
-            producto_datos_editables.get('fecha_fin_oferta'),
-        )
-        if _fin < _base - 0.0001:
-            info_producto.controls[3].value = (
-                f"Precio: ${_base:,.2f} → ${_fin:,.2f} "
-                f"(-{producto_datos_editables.get('descuento', 0):.0f}% OFERTA)"
-            )
-        else:
-            info_producto.controls[3].value = f"Precio: ${_base:,.2f}"
-        info_producto.controls[4].value = f"Stock: {producto_datos_editables.get('stock', 0)}"
-        info_producto.controls[5].value = f"Descripción: {producto_datos_editables.get('descripcion', '') or 'Sin descripción'}"
-        info_producto.controls[6].value = f"Categoría: {producto_datos_editables.get('categoria', 'Abonos y Sustratos')}"
-
-        # Oculto la búsqueda y muestro la info del producto
-        campo_busqueda.visible = False
-        resultados_container.visible = False
-        mensaje.value = ""
-        info_producto.visible = True
-        botones_opciones.visible = True
-        pagina.update()
+    def editar_marcado():
+        """F4: edita el producto marcado."""
+        nonlocal producto_seleccionado, producto_datos_editables
+        if exigir is None or fase != "buscar" or index_seleccionado >= len(productos_encontrados):
+            return
+        producto_seleccionado = productos_encontrados[index_seleccionado]
+        producto_datos_editables = producto_seleccionado.copy()
+        pedir_edicion()
 
     def pedir_edicion():
         def autorizado(admin, _):
@@ -577,11 +298,15 @@ def buscar_producto_view(pagina: ft.Page, agregar_producto_a_tabla, mostrar_prec
         campo_precio.value = str(producto_datos_editables.get('precio', 0))
         campo_stock.value = str(producto_datos_editables.get('stock', 0))
         campo_descripcion.value = producto_datos_editables.get('descripcion', '')
-        campo_categoria.value = producto_datos_editables.get('categoria', 'Abonos y Sustratos')
+        # Categorías en uso; si el producto trae una que ya no está, se conserva en la lista
+        actual = producto_datos_editables.get('categoria') or ''
+        categorias = list(dict.fromkeys(listar_categorias() + ([actual] if actual else [])))
+        campo_categoria.options = [ft.dropdown.Option(c) for c in categorias]
+        campo_categoria.value = actual or None
 
-        # Oculto panel informativo y opciones, muestro formulario
-        info_producto.visible = False
-        botones_opciones.visible = False
+        # Oculto la búsqueda y muestro el formulario
+        campo_busqueda.visible = False
+        resultados_container.visible = False
         form_edicion.visible = True
         botones_edicion.visible = True
         pagina.update()
@@ -616,7 +341,7 @@ def buscar_producto_view(pagina: ft.Page, agregar_producto_a_tabla, mostrar_prec
             if not all(math.isfinite(producto_datos_editables[k]) for k in ('precio', 'stock')):
                 raise ValueError("Precio y stock deben ser números válidos")
             producto_datos_editables['descripcion'] = campo_descripcion.value.strip()
-            producto_datos_editables['categoria'] = campo_categoria.value.strip() if campo_categoria.value else 'Abonos y Sustratos'
+            producto_datos_editables['categoria'] = campo_categoria.value or producto_datos_editables.get('categoria') or 'Otros'
 
             # Valido campos obligatorios
             if not producto_datos_editables['nombre'] or not producto_datos_editables['unidad']:
@@ -632,22 +357,16 @@ def buscar_producto_view(pagina: ft.Page, agregar_producto_a_tabla, mostrar_prec
             mensaje.value = str(err) or "Precio y stock deben ser números válidos"
             pagina.update()
 
-    def usar_producto_sin_editar():
-        """Salta directamente a la fase de cantidad sin editar el producto."""
-        mostrar_cantidad()
-
     def volver_a_resultados():
-        """Regresa a la lista de resultados de búsqueda desde las opciones o edición."""
+        """Regresa a la búsqueda desde la edición."""
         nonlocal fase
-        fase = "resultados"
+        fase = "buscar"
         form_edicion.visible = False
         botones_edicion.visible = False
-        info_producto.visible = False
-        botones_opciones.visible = False
         campo_busqueda.visible = True
         resultados_container.visible = True
         pagina.update()
-        pagina.run_task(enfocar_producto, index_seleccionado)
+        pagina.run_task(enfocar_campo, campo_busqueda)
 
     def mostrar_cantidad():
         """
@@ -659,8 +378,6 @@ def buscar_producto_view(pagina: ft.Page, agregar_producto_a_tabla, mostrar_prec
         # Oculto busqueda y resultados
         campo_busqueda.visible = False
         resultados_container.visible = False
-        info_producto.visible = False
-        botones_opciones.visible = False
         form_edicion.visible = False
         botones_edicion.visible = False
 
@@ -739,41 +456,29 @@ def buscar_producto_view(pagina: ft.Page, agregar_producto_a_tabla, mostrar_prec
         cerrar_dialogo()
 
     async def teclado(e: ft.KeyboardEvent):
-        """
-        Handler de teclado del diálogo.
-
-        - Escape: cierra el diálogo.
-        - En fase "resultados", las flechas no están habilitadas para evitar
-          desestabilizar el diálogo al redibujar con muchas coincidencias.
-          Los productos se seleccionan directamente con clic.
-        """
-        # Escape cierra el dialogo
+        """Esc cierra; en la búsqueda, ↑/↓ mueven y F4 edita (Enter lo recibe el campo)."""
         if e.key == "Escape":
             cancelar()
-            return
-
-        # En resultados no se redibuja la lista al usar flechas. Con muchas
-        # coincidencias ese redibujado podía desestabilizar el diálogo; los
-        # productos quedan visibles para seleccionarlos directamente con clic.
-        if fase == "resultados":
-            return
+        elif fase == "buscar":
+            if e.key == "ArrowDown":
+                marcar(index_seleccionado + 1)
+            elif e.key == "ArrowUp":
+                marcar(index_seleccionado - 1)
+            elif e.key == "F4":
+                editar_marcado()
 
     # -------- DIALOG --------
 
-    # Dialogo que contiene busqueda, resultados y cantidad
     dialog = ft.AlertDialog(
-        title=ft.Text("Buscar Producto (F3)"),
+        title=ft.Text("Buscar Producto (F3)" + ("  ·  F4 edita" if exigir else "")),
         content=ft.Column([
-            campo_busqueda,
-            ft.Text("Resultados:", size=13, weight="bold"),
+            ft.Row([campo_busqueda]),
             resultados_container,
-            info_producto,
-            botones_opciones,
             form_edicion,
             botones_edicion,
             campo_cantidad,
             mensaje
-        ], height=650, width=460, scroll=ft.ScrollMode.AUTO),
+        ], height=alto, width=ancho),
         on_dismiss=cancelar
     )
 
@@ -783,7 +488,7 @@ def buscar_producto_view(pagina: ft.Page, agregar_producto_a_tabla, mostrar_prec
     # Vender abre el diálogo con lo escrito en su buscador: ya sale con los resultados
     if texto_inicial:
         campo_busqueda.value = texto_inicial
-        actualizar_resultados()
+        buscar_ahora(texto_inicial.strip())
 
     # Retorno el dialogo para que vender.py lo abra
     return dialog
