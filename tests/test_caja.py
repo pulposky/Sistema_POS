@@ -89,7 +89,7 @@ cajaModel.turno_abierto = lambda id_usuario: None
 try:
     fc.anular_documento('VENTA', 10, admin, None, 'se equivocó', None); raise SystemExit('debió lanzar')
 except ValueError as e:
-    assert str(e) == 'Abre tu caja para anular ventas de turnos cerrados' and anuladas == []
+    assert str(e) == 'Abre tu caja para anular ventas de otro turno' and anuladas == []
 cajaModel.turno_abierto = lambda id_usuario: {'id_turno': 8}
 fc.anular_documento('VENTA', 10, admin, None, 'se equivocó', None)
 assert anuladas == [8]
@@ -98,4 +98,25 @@ cajaModel.turno_abierto = lambda id_usuario: None
 cajaModel.turno_de_venta = lambda id_venta: None
 fc.anular_documento('VENTA', 11, admin, None, 'se equivocó', None)
 assert anuladas == [8, None]
+
+# --- test_anular_ajeno_sin_turno_falla: venta de un turno ABIERTO ajeno, sin caja propia ---
+cajaModel.turno_abierto = lambda id_usuario: None
+cajaModel.turno_de_venta = lambda id_venta: {'id_turno': 2, 'estado': 'ABIERTO'}
+antes = len(anuladas)
+try:
+    fc.anular_documento('VENTA', 10, admin, None, 'se equivocó', None); raise SystemExit('debió lanzar')
+except ValueError as e:
+    assert 'otro turno' in str(e) and len(anuladas) == antes
+
+# --- test_anular_venta_de_turno_abierto_ajeno: el efectivo se resta una sola vez, en la caja de B ---
+A, B = {'id_turno': 2, 'base_efectivo': 0}, {'id_turno': 3, 'base_efectivo': 0}
+venta_a = dict(v('Efectivo', 10000, 10000, 0, estado='ANULADA'), anulada_en_turno=3)
+rA = cc.resumen(A, [venta_a], [])
+rB = cc.resumen(B, [], [venta_a])  # devoluciones_en_turno(3): anulada_en_turno = 3 e id_turno != 3
+assert rA['esperado_efectivo'] == 10000 and rA['anuladas']['cantidad'] == 0 and rA['por_metodo']['Efectivo']['cantidad'] == 1
+assert rB['esperado_efectivo'] == -10000
+assert rA['esperado_efectivo'] + rB['esperado_efectivo'] == 0  # una sola vez en total
+# Anulada dentro del mismo turno (o venta vieja sin turno de anulación): va a anuladas.
+r = cc.resumen(A, [dict(venta_a, anulada_en_turno=2), dict(venta_a, anulada_en_turno=None)], [])
+assert r['anuladas']['cantidad'] == 2 and r['esperado_efectivo'] == 0
 print('OK: caja por turno')

@@ -79,8 +79,8 @@ def cerrar(id_turno, contado: float | None, esperado: float, resumen: dict, id_c
 
 
 def ventas_del_turno(id_turno) -> list[dict]:
-    return _consultar("SELECT id_venta, metodo_pago, total, estado, pago_efectivo, pago_transferencia, id_apartado "
-                      "FROM venta WHERE id_turno = %s", (id_turno,))
+    return _consultar("SELECT id_venta, metodo_pago, total, estado, pago_efectivo, pago_transferencia, id_apartado, "
+                      "anulada_en_turno FROM venta WHERE id_turno = %s", (id_turno,))
 
 
 def devoluciones_en_turno(id_turno) -> list[dict]:

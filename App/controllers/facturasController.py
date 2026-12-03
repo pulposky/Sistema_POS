@@ -191,8 +191,9 @@ def anular_documento(tipo, numero, usuario, autoriza, motivo, devolver=None):
         # La plata de una venta de un turno cerrado se resta en la caja abierta de quien anula
         turno = cajaModel.turno_abierto(usuario.get("id_usuario"))
         de_la_venta = cajaModel.turno_de_venta(numero)
-        if not turno and de_la_venta and de_la_venta["estado"] == "CERRADO":
-            raise ValueError("Abre tu caja para anular ventas de turnos cerrados")
+        # Venta de otro turno (abierto o cerrado): la devolución sale de la caja de quien anula
+        if not turno and de_la_venta:
+            raise ValueError("Abre tu caja para anular ventas de otro turno")
         ok = borrar_factura(numero, devolver, turno["id_turno"] if turno else None)
     else:
         ok = {"COMPRA": anular_compra, "REMISION": borrar_remision}[tipo](numero)

@@ -24,10 +24,15 @@ def _plata(valor) -> float:
 
 def resumen(turno: dict, ventas: list[dict], devoluciones: list[dict]) -> dict:
     """Función pura: las cuentas del turno. Solo las ACTIVAS suman; los pedidos web van aparte del mostrador."""
-    activas = [v for v in ventas if v["estado"] == "ACTIVA"]
+    # Una venta anulada en OTRO turno sigue contando aquí: su plata entró a esta caja y la devolución
+    # sale de la caja de quien anuló (devoluciones_en_turno).
+    def cuenta(v):
+        otro = v.get("anulada_en_turno")
+        return v["estado"] == "ACTIVA" or (otro is not None and otro != turno.get("id_turno"))
+    activas = [v for v in ventas if cuenta(v)]
     mostrador = [v for v in activas if not v.get("id_apartado")]
     web = [v for v in activas if v.get("id_apartado")]
-    anuladas = [v for v in ventas if v["estado"] != "ACTIVA"]
+    anuladas = [v for v in ventas if not cuenta(v)]
 
     por_metodo = {}
     for v in mostrador:
