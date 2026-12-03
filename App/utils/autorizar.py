@@ -50,7 +50,7 @@ def pedir_motivo(pagina: ft.Page, titulo: str, callback: Callable[[str | bool], 
                       disabled=True, on_click=aceptar)
     cuerpo = ([ft.Text(nota, size=13)] if nota else []) + ([extra] if extra is not None else []) + [campo]
     dialogo = ft.AlertDialog(
-        modal=True, title=ft.Text(titulo, weight="bold"),
+        modal=True, scrollable=True, title=ft.Text(titulo, weight="bold"),  # con muchas líneas los botones siguen a la vista
         content=ft.Column(cuerpo, width=340, tight=True, spacing=10),
         actions=[ft.TextButton("Cancelar [Esc]", on_click=cancelar), boton],
         actions_alignment=ft.MainAxisAlignment.END)

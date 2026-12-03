@@ -12,7 +12,7 @@ Las comparaciones son con el Marketplace (Node/Express), que tiene la misma idea
 | `routers/navegacion.py` | Dice qué pantalla corresponde a cada ítem del menú | `routes/` |
 | `views/` | Las pantallas (lo que ve el cajero) | Las vistas / páginas |
 | `controllers/` | Las reglas del negocio: calcular totales, validar, decidir qué guardar | `controllers/` |
-| `models/` | Las consultas SQL a `tienda_db` | `models/` |
+| `models/` | Las consultas SQL a la base del POS (`tienda_db` si comparte la de la tienda; el nombre sale de `DB_NAME` en `.env`) | `models/` |
 | `utils/` | Diálogos reutilizables (buscar producto, método de pago...) y el ticket/PDF | `helpers/` o `utils/` |
 | `database/bd.py` | La conexión a MySQL (lee `.env`) | `config/db.js` |
 | `tests/` (en la raíz) | Pruebas automáticas con `assert` | Tus tests, si los tienes |
@@ -83,7 +83,7 @@ Las crea la migración `002_pos_seguridad_caja.sql`. Son solo del POS; el Market
 
 ## Cómo se conecta con tu Marketplace
 
-Los dos usan la misma base, `tienda_db`, y el mismo stock (`producto.stock`, en unidad mínima). Las reglas están en `Marketplace/docs/PARA-EL-POS.md`. Resumen:
+Los dos usan la misma base (`tienda_db`; el nombre real sale de `DB_NAME` en `.env`) y el mismo stock (`producto.stock`, en unidad mínima). Las reglas están en `Marketplace/docs/PARA-EL-POS.md`. Resumen:
 
 - **Lo comparten:** productos, presentaciones (Caja x10, Par...), categorías, usuarios y clientes.
 - **Solo es del POS:** ventas, compras, remisiones y entradas.

@@ -9,7 +9,7 @@ from models import configModel
 configModel._cache = dict(configModel.DEFECTOS)  # sin tocar la base real
 import utils.generarFactura as gf
 from controllers import ventasController as vc
-vc.cajaModel.turno_abierto = lambda id_usuario: None  # sin tocar la base real
+vc.cajaModel.turno_abierto = lambda id_usuario: {"id_turno": 1}  # sin tocar la base real
 
 def test_notas_como_texto():
     assert vc.notas_como_texto('{"SenaEmpresa":"a","Campesena":"b"}') == "SenaEmpresa: a\nCampesena: b"
@@ -29,6 +29,15 @@ vc.cargar_factura = lambda id_venta: {
     "cliente": {"nombre": "Ana"}, "productos": lineas, "usuario_factura": {"nombre": "Caja"},
 }
 usuario = {"nombre": "Caja", "id_usuario": 1}
+
+# M1: stock 5 con 5 sin marca y 1 autorizada: ninguna de las dos vuelve a pedir la clave al cobrar
+a = {"id": 1, "cantidad": 5, "stock": 5}
+b = {"id": 1, "cantidad": 1, "stock": 5, "sin_stock_autorizado": True, "unidades_autorizadas": 1.0}
+assert vc.otras_unidades_sin_autorizar(a, [a, b]) == 0 and vc.otras_unidades_sin_autorizar(b, [a, b]) == 5
+assert not vc.necesita_autorizacion_stock(a, 5, vc.otras_unidades_sin_autorizar(a, [a, b]))
+assert not vc.necesita_autorizacion_stock(b, 1, vc.otras_unidades_sin_autorizar(b, [a, b]))
+c = {"id": 1, "cantidad": 1, "stock": 5}  # sin autorizar la tercera sí pide
+assert vc.necesita_autorizacion_stock(c, 1, vc.otras_unidades_sin_autorizar(c, [a, c]))
 
 # Sin impresora: devuelve el PDF ya generado (sin abrirlo)
 vc.imprimir_factura_datos = lambda **_: False

@@ -1,17 +1,26 @@
 """Marca del negocio (nombre, NIT, logo...) leída de la configuración."""
 
 import os
+import sys
 
 from models import configModel
 
 CARPETA_APP = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LOGO_GENERICO = "assets/logo_generico.png"
+LOGO_NEGOCIO = "assets/logo_negocio.png"  # valor que guarda la configuración para el logo subido
 
 
-def _logo_relativo():
-    """Ruta del logo relativa a App/; si el archivo no existe, el genérico."""
+def ruta_logo_guardado() -> str:
+    """Dónde se guarda el logo subido: junto al .exe (la carpeta del .exe de un solo archivo es temporal)."""
+    carpeta = os.path.dirname(sys.executable) if getattr(sys, "frozen", False) else os.path.join(CARPETA_APP, "assets")
+    return os.path.join(carpeta, "logo_negocio.png")
+
+
+def _logo_absoluto() -> str:
+    """Ruta absoluta del logo; si el archivo no existe, el genérico."""
     logo = configModel.obtener("logo", LOGO_GENERICO) or LOGO_GENERICO
-    return logo if os.path.exists(os.path.join(CARPETA_APP, logo)) else LOGO_GENERICO
+    ruta = ruta_logo_guardado() if logo == LOGO_NEGOCIO else os.path.join(CARPETA_APP, logo)
+    return ruta if os.path.exists(ruta) else os.path.join(CARPETA_APP, LOGO_GENERICO)
 
 
 def datos_negocio() -> dict:
@@ -20,13 +29,15 @@ def datos_negocio() -> dict:
         "nit": configModel.obtener("nit", ""),
         "direccion": configModel.obtener("direccion", ""),
         "telefono": configModel.obtener("telefono", ""),
-        "logo": os.path.normpath(os.path.join(CARPETA_APP, _logo_relativo())),
+        "logo": os.path.normpath(_logo_absoluto()),
     }
 
 
 def logo_ui() -> str:
-    """Logo para ft.Image: relativo a la carpeta de assets de Flet."""
-    return _logo_relativo().removeprefix("assets/")
+    """Logo para ft.Image: relativo a assets de Flet, o la ruta absoluta si está fuera (junto al .exe)."""
+    ruta = os.path.normpath(_logo_absoluto())
+    assets = os.path.normpath(os.path.join(CARPETA_APP, "assets"))
+    return os.path.basename(ruta) if os.path.dirname(ruta) == assets else ruta
 
 
 def titulo_ventana() -> str:

@@ -111,6 +111,14 @@ def _cotizacion(estado="ABIERTA", vigente=None):
                         "precio": 100, "descuento": 0, "subtotal": 100}]}
 
 
+def test_no_abiertas_avisa_si_otro_equipo_la_cerro():  # M5
+    cotizacionesModel.obtener = lambda i: _cotizacion("CONVERTIDA") if i == 3 else _cotizacion()
+    assert cc.no_abiertas([{"origen_cotizacion": 3}, {"origen_cotizacion": 4}, {}]) == [(3, "convertida")]
+    cotizacionesModel.obtener = lambda i: None
+    assert cc.no_abiertas([{"origen_cotizacion": 3}]) == [(3, "borrada")]
+    assert cc.no_abiertas([{"id": 1}]) == []
+
+
 def test_a_carrito_conserva_precios_y_descuento_autorizado():
     cotizacionesModel.obtener = lambda i: _cotizacion()
     filas = {7: {"id_producto": 7, "nombre": "Resma", "codigo": "R1", "precio": 800, "unidad": "UND", "stock": 3,
@@ -119,12 +127,12 @@ def test_a_carrito_conserva_precios_y_descuento_autorizado():
     cotizacionesModel.producto_actual = lambda i: filas.get(i)
     vc.obtener_presentaciones = lambda i: [{"nombre": "Caja x10", "factor": 10}]
     r = cc.a_carrito(3)
-    assert r["omitidas"] == ["Borrado", "Inactivo"] and not r["vencida"] and r["cliente"]["nombre"] == "Ana"
+    assert r["omitidas"] == ["Borrado"] and [x["id"] for x in r["productos"]] == [7, 9] and not r["vencida"] and r["cliente"]["nombre"] == "Ana"
     assert r["id_cotizacion"] == 3
     cotizacionesModel.obtener = lambda i: dict(_cotizacion(), id_cliente=0, cliente=None)  # consumidor final
     assert cc.a_carrito(3)["cliente"] is None
     cotizacionesModel.obtener = lambda i: _cotizacion()
-    p, = r["productos"]
+    p = r["productos"][0]  # el producto inactivo también se carga (M7)
     assert p["precio"] == 5000 and p["factor"] == 10 and p["unidad"] == "Caja x10" and p["precio_unidad"] == 500
     assert p["descuento"] == 10 and p["descuento_autorizado"] == 10 and p["origen_cotizacion"] == 3
     assert p["subtotal"] == 9000 and p["stock"] == 3 and p["id"] == 7 and not p["es_oferta"]
@@ -179,7 +187,7 @@ def test_convertir_y_anular_solo_abiertas():
 def test_confirmar_factura_marca_convertida_y_si_falla_no_rompe():
     marcadas = []
     vc.guardar_factura = lambda datos, productos: 88
-    vc.cajaModel.turno_abierto = lambda i: None
+    vc.cajaModel.turno_abierto = lambda i: {"id_turno": 1}
     vc.imprimir_o_ofrecer_pdf = lambda *a, **k: (False, None)
     vc.generar_factura_pdf = lambda **k: None
     cc.marcar_convertida = lambda c, v, u=None: marcadas.append((c, v))

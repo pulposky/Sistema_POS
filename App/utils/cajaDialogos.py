@@ -2,6 +2,7 @@
 
 import json
 import math
+import re
 from typing import Callable
 
 import flet as ft
@@ -18,16 +19,26 @@ def _mostrar(pagina, dialogo):
     pagina.update()
 
 
+def leer_monto(texto) -> float | None:
+    """Monto en pesos: el punto o la coma separan miles ("100.000", "100,000" y "100000" son cien mil);
+    otro uso de la coma o el punto es decimal ("1,5"). None si no es un número."""
+    texto = str(texto or "").strip()
+    if re.fullmatch(r"\d{1,3}([.,]\d{3})+", texto):
+        texto = re.sub(r"[.,]", "", texto)
+    try:
+        n = float(texto.replace(",", "."))
+    except ValueError:
+        return None
+    return n if math.isfinite(n) else None
+
+
 def pedir_monto(pagina, titulo: str, etiqueta: str, callback: Callable[[float | bool], None], nota: str = ""):
     """Diálogo de un monto en efectivo (número >= 0). callback recibe el monto o False si se cancela."""
     cerrado = False
 
     def valor():
-        try:
-            n = float((campo.value or "").strip())
-        except ValueError:
-            return None
-        return n if math.isfinite(n) and n >= 0 else None
+        n = leer_monto(campo.value)
+        return n if n is not None and n >= 0 else None
 
     def cerrar():
         nonlocal cerrado

@@ -42,6 +42,23 @@ def test_logo_inexistente_usa_generico():
         configModel._cache = None
 
 
+def test_logo_subido_va_junto_al_exe_si_esta_congelado():  # M6
+    import tempfile
+    carpeta = tempfile.mkdtemp()
+    sys.frozen, sys.executable_real = True, sys.executable
+    sys.executable = os.path.join(carpeta, "pos.exe")
+    try:
+        assert marca.ruta_logo_guardado() == os.path.join(carpeta, "logo_negocio.png")
+        open(marca.ruta_logo_guardado(), "wb").write(b"x")
+        configModel._cache = {**configModel.DEFECTOS, "logo": "assets/logo_negocio.png"}
+        assert marca.datos_negocio()["logo"] == os.path.normpath(marca.ruta_logo_guardado())
+        assert marca.logo_ui() == os.path.normpath(marca.ruta_logo_guardado())
+    finally:
+        del sys.frozen
+        sys.executable = sys.executable_real
+        configModel._cache = None
+
+
 def test_titulo_ventana():
     configModel._cache = {**configModel.DEFECTOS, "nombre_negocio": "Ferretería X"}
     try:
@@ -53,5 +70,6 @@ def test_titulo_ventana():
 test_sin_sena()
 test_sin_empresas_fijas()
 test_logo_inexistente_usa_generico()
+test_logo_subido_va_junto_al_exe_si_esta_congelado()
 test_titulo_ventana()
 print("OK")

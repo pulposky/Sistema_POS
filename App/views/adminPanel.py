@@ -31,7 +31,7 @@ from database.bd import DB_HOST, DB_NAME, DB_PORT, DB_USER
 from utils.confirmacion import confirmar_view
 from utils import exportarBitacora
 from utils.permisos import CATALOGO
-from utils.marca import CARPETA_APP, logo_ui, titulo_ventana
+from utils.marca import logo_ui, ruta_logo_guardado, titulo_ventana
 from utils.notificaciones import mostrar_notificacion
 from ui.shell import Seccion, Contexto
 
@@ -994,7 +994,7 @@ def admin_panel_view(contexto: Contexto) -> Seccion:
         }
         try:
             if logo_nuevo["ruta"]:
-                destino_logo = os.path.join(CARPETA_APP, "assets", "logo_negocio.png")
+                destino_logo = ruta_logo_guardado()
                 if not (os.path.exists(destino_logo) and os.path.samefile(logo_nuevo["ruta"], destino_logo)):
                     shutil.copyfile(logo_nuevo["ruta"], destino_logo)
                 valores["logo"] = "assets/logo_negocio.png"

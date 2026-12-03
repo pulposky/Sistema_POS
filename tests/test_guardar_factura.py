@@ -128,8 +128,12 @@ vc.cajaModel.turno_abierto = lambda id_usuario: {'id_turno': 4}
 pago = {'metodo_pago': 'Mixto', 'dinero_recibido': 60000, 'cambio': 10000, 'efectivo': 40000, 'transferencia': 20000}
 vc.confirmar_factura(pago, [{'subtotal': 50000}], None, {'id_usuario': 2})
 assert (vistos[0]['id_turno'], vistos[0]['pago_efectivo'], vistos[0]['pago_transferencia']) == (4, 30000, 20000)
-# Sin turno abierto no lanza: id_turno NULL.
+# M2: sin turno abierto (un admin forzó el cierre) se rechaza ANTES de guardar, con el motivo a la vista.
 vc.cajaModel.turno_abierto = lambda id_usuario: None
-vc.confirmar_factura(dict(pago, metodo_pago='Tarjeta', efectivo=0, transferencia=50000, cambio=0), [{'subtotal': 50000}], None, {'id_usuario': 2})
-assert (vistos[1]['id_turno'], vistos[1]['pago_efectivo'], vistos[1]['pago_transferencia']) == (None, 0, 50000)
+assert vc.confirmar_factura(dict(pago, metodo_pago='Tarjeta', efectivo=0, transferencia=50000, cambio=0), [{'subtotal': 50000}], None, {'id_usuario': 2}) is None
+assert len(vistos) == 1 and 'caja' in vc.ultimo_error_venta()
+# M1: stock 5; A (5, sin marca) y B (1, autorizada) -> A descuenta primero con `stock >=` y B deja -1
+bd = BDFalsa({1: 5})
+correr(bd, {}, [dict(linea(1, 1), sin_stock_autorizado=True), linea(1, 5)])
+assert bd.stock == {1: -1}, bd.stock
 print('OK: 16 casos')

@@ -112,9 +112,10 @@ inventario y los clientes se mantienen **sincronizados** entre el mostrador y la
 - **Bitácora** de las acciones delicadas, con exportación a Excel (Admin).
 - **Caja por turno:** cada cajero abre y cierra su caja; el cierre es a ciegas (cuenta el efectivo y después ve la diferencia).
 - **Cotizaciones** con PDF (F12 en Vender), que luego se convierten en venta.
-- **Acceso asistido para Aprendices:** los botones reservados al administrador
-  (Entradas y Admin) solicitan la **contraseña de un
-  administrador** antes de permitir el acceso.
+- **Acceso asistido:** lo que un usuario no tiene permitido (Entradas, Admin, anular o editar facturas, crear
+  productos...) solicita la **contraseña de un administrador** antes de continuar; 5 claves falladas bloquean
+  la petición 5 minutos.
+- El nombre de la base de datos sale de `DB_NAME` en el archivo `.env` (en una instalación del POS con la tienda es `tienda_db`).
 
 ### 🛡️ Panel de Administración
 - **Protegido con contraseña de administrador:** es la sección **Admin** del

@@ -745,8 +745,10 @@ def guardar_factura(factura_datos, detalles):
         # GUARDAR DETALLES
         # ------------------------------------
 
-        # Itera sobre cada producto vendido para insertarlo como detalle
-        for detalle in detalles:
+        # Las líneas sin autorización de stock descuentan primero (llevan `stock >=`); las autorizadas
+        # pueden dejar el stock en negativo, así que van al final.
+        for detalle in sorted(detalles, key=lambda d: bool(d.get("sin_stock_autorizado"))):
+            # Itera sobre cada producto vendido para insertarlo como detalle
 
             # Obtiene el ID del producto, aceptando ambas claves posibles
             id_producto = (
@@ -1174,6 +1176,8 @@ def entregar_pedido(id_pedido, id_usuario, lineas_vistas=None, id_turno=None):
             nota = f"{nota} - {pedido['nombre_cliente']}"[:250]
 
         metodo = _METODO_PAGO_POS.get(str(pedido.get('metodo_pago') or '').lower(), 'Transferencia')
+        if metodo == 'Efectivo' and id_turno is None:  # sin caja ese efectivo no entraría en ningún cierre
+            raise ValueError("Abre tu caja para entregar un pedido en efectivo.")
         cursor.execute("""
             INSERT INTO venta (fecha, total, metodo_pago, estado, id_cliente, id_usuario,
                                dinero_recibido, cambio, notas, id_apartado, id_turno, pago_efectivo)

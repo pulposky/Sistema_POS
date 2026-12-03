@@ -82,6 +82,8 @@ def vender(contexto: Contexto) -> Seccion:
 
     # ---------------- PINTAR ----------------
     async def enfocar_buscador():
+        if hay_dialogo_abierto():  # con la clave de admin abierta, lo que se teclee no puede ir al buscador
+            return
         try:
             await buscador.focus()
         except RuntimeError:
@@ -132,10 +134,8 @@ def vender(contexto: Contexto) -> Seccion:
         return celda_comun(pagina, producto, valor, aplicar, minimo_exclusivo, despues)
 
     def otras_unidades(linea):
-        """Unidades (en mínima) del mismo producto en las demás líneas del carrito."""
-        clave = linea.get("id_producto") or linea.get("id")
-        return sum(float(p["cantidad"]) * float(p.get("factor") or 1) for p in espera.actual["productos"]
-                   if p is not linea and (p.get("id_producto") or p.get("id")) == clave)
+        """Unidades (en mínima) sin autorizar del mismo producto en las demás líneas del carrito."""
+        return ventas_controller.otras_unidades_sin_autorizar(linea, espera.actual["productos"])
 
     def pedir_stock(linea, cantidad, factor, al_ok, forzar=False):
         """Si pasa el stock pide autorización y motivo; si se cancela no llama a al_ok.
@@ -393,6 +393,17 @@ def vender(contexto: Contexto) -> Seccion:
         # Con la cadena en marcha y un diálogo abierto no arranca otra; sin diálogo es que se canceló
         if autorizando and hay_dialogo_abierto():
             return
+        # Una cotización que otro equipo ya convirtió o anuló no se cobra otra vez
+        try:
+            cerradas = cotizaciones_controller.no_abiertas(doc["productos"])
+        except Exception as err:
+            print(f"No se pudo revisar la cotización: {err}")
+            aviso(pagina, "No se pudo revisar la cotización de origen. Intenta de nuevo.", "error")
+            return
+        if cerradas:
+            numero, estado = cerradas[0]
+            aviso(pagina, f"La cotización #{numero} ya está {estado}: no se cobra. Revisa antes de vender.", "error")
+            return
         autorizando = True
         # Las líneas armadas cotizando o venidas de una cotización pueden deber la autorización de stock
         pendientes = [l for l in doc["productos"]
@@ -461,7 +472,7 @@ def vender(contexto: Contexto) -> Seccion:
             aviso(pagina, "No tienes una caja abierta.", "info")
 
     def crear_producto_o_cliente():
-        _abrir_dialogo(pagina, Crear(pagina, lambda _opcion: None))
+        _abrir_dialogo(pagina, Crear(pagina, lambda _opcion: None, exigir=contexto.exigir))
 
     acciones = {
         "F1": buscar_cliente,

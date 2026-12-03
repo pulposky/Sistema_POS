@@ -55,7 +55,7 @@ def listar(estado: str | None, texto: str | None) -> list[dict]:
 def a_carrito(id_cotizacion) -> dict:
     """Líneas de una cotización ABIERTA listas para Vender, con las claves de `preparar_producto_venta`.
     Conserva precio, presentación, factor y descuento de la cotización; el stock es el de hoy.
-    Un producto que ya no existe o está inactivo no se carga: queda en `omitidas`."""
+    Un producto que ya no existe no se carga: queda en `omitidas`."""
     from controllers import ventasController as ventas
     cotizacion = cotizacionesModel.obtener(id_cotizacion)
     if not cotizacion:
@@ -65,7 +65,7 @@ def a_carrito(id_cotizacion) -> dict:
     productos, omitidas = [], []
     for d in cotizacion["lineas"]:
         producto = cotizacionesModel.producto_actual(d["id_producto"])
-        if not producto or str(producto.get("estado") or "").strip().lower() == "inactivo":
+        if not producto:  # un producto 'inactivo' sí se vende (el POS crea los nuevos así)
             omitidas.append(d.get("nombre") or f"producto {d['id_producto']}")
             continue
         factor, precio, descuento = int(d["factor"]), float(d["precio"]), float(d["descuento"])
@@ -82,6 +82,17 @@ def a_carrito(id_cotizacion) -> dict:
         productos.append(ventas.actualizar_descuento_producto(linea, descuento))
     return {"id_cotizacion": cotizacion["id_cotizacion"], "productos": productos, "omitidas": omitidas, "cliente": cotizacion["cliente"],
             "vencida": _vencida(cotizacion), "vigente_hasta": cotizacion["vigente_hasta"]}
+
+
+def no_abiertas(productos: list[dict]) -> list[tuple]:
+    """(id, estado) de las cotizaciones de origen de estas líneas que otro equipo ya convirtió o anuló."""
+    ids = {l["origen_cotizacion"] for l in productos if l.get("origen_cotizacion")}
+    cerradas = []
+    for i in sorted(ids):
+        c = cotizacionesModel.obtener(i)
+        if not c or c["estado"] != "ABIERTA":
+            cerradas.append((i, c["estado"].lower() if c else "borrada"))
+    return cerradas
 
 
 def marcar_convertida(id_cotizacion, id_venta, id_usuario=None) -> None:

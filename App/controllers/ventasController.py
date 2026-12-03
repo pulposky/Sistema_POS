@@ -130,7 +130,7 @@ def entregar_pedido_web(id_pedido, usuario, lineas_vistas=None):
     Raises:
         ValueError: con el mensaje para el cajero si ya no se puede entregar.
     """
-    # Sin turno abierto se entrega igual (id_turno NULL): la apertura obligatoria es de Vender
+    # Sin turno abierto solo se entregan pedidos que no son en efectivo (lo rechaza el modelo)
     turno = cajaModel.turno_abierto(usuario.get("id_usuario", 1))
     resultado = entregar_pedido(id_pedido, usuario.get("id_usuario", 1), lineas_vistas,
                                 id_turno=turno["id_turno"] if turno else None)
@@ -415,6 +415,19 @@ def actualizar_descuento_producto(producto, nuevo_descuento):
     return producto
 
 
+def otras_unidades_sin_autorizar(linea, lineas):
+    """Unidades (en mínima) de las demás líneas del mismo producto que NO tienen autorización de stock:
+    las ya autorizadas por un admin no cuentan contra las líneas sin marcar."""
+    clave = linea.get("id_producto") or linea.get("id")
+    total = 0.0
+    for p in lineas:
+        if p is linea or (p.get("id_producto") or p.get("id")) != clave:
+            continue
+        unidades = float(p["cantidad"]) * float(p.get("factor") or 1)
+        total += max(0.0, unidades - float(p.get("unidades_autorizadas") or 0))
+    return total
+
+
 def necesita_autorizacion_stock(producto, cantidad, otras_unidades=0):
     """True si las unidades de la línea (cantidad x factor) más las `otras_unidades` del mismo producto
     pasan el stock y la línea no las tiene ya autorizadas (`unidades_autorizadas`)."""
@@ -613,8 +626,11 @@ def confirmar_factura(pago, productos, cliente, usuario):
     # Calculo el total final de la venta
     total_valor = calcular_total(productos)
 
-    # Sin turno abierto id_turno queda NULL: la UI bloquea el cobro con cajaController.puede_cobrar
+    # Un admin pudo forzar el cierre con el diálogo de pago abierto: sin turno no se guarda nada
     turno = cajaModel.turno_abierto(usuario.get("id_usuario", 1))
+    if not turno:
+        ventasModel.ultimo_error_venta = "Tu caja ya no está abierta. Ábrela de nuevo para cobrar."
+        return None
     pago_efectivo, pago_transferencia = cajaController.pagos(pago, total_valor)
 
     # Diccionario con los datos principales
