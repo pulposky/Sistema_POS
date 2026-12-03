@@ -65,7 +65,13 @@ def test_texto_cierre():
     for esperado in ("CIERRE DE CAJA", "Mi Negocio", "Efectivo (1)", "$20,000", "Nequi (1)", "$30,000",
                      "Esperado", "$120,000", "Contado", "$115,000", "Diferencia", "-$5,000"):
         assert esperado in t, esperado
-    assert all(len(l) <= 42 for l in lineas), [l for l in lineas if len(l) > 42]
+    assert all(len(l) <= 32 for l in lineas), [l for l in lineas if len(l) > 32]
+    # montos grandes y un cajero de nombre largo tampoco pasan de 32
+    r2 = dict(r, base=12345678.90, esperado_efectivo=12345678.90, contado=9999999999.0, diferencia=-12345678.90)
+    r2["por_metodo"] = {"Transferencia": {"cantidad": 12, "total": 12345678.90}, "Mixto": {"cantidad": 3, "total": 12345678.90}}
+    r2["mixto_efectivo"] = r2["mixto_transferencia"] = 12345678.90
+    largo = gf.texto_cierre(r2, {"nombre": "Maria Fernanda de los Angeles Rodriguez"}, {"id_turno": 123456})
+    assert all(len(l) <= 32 for l in largo), [l for l in largo if len(l) > 32]
     r["contado"], r["diferencia"] = None, None  # cierre forzado
     assert "sin conteo" in "\n".join(gf.texto_cierre(r, {"nombre": "Caja"}, {"id_turno": 3}))
     ruta = gf.generar_cierre_pdf(r, {"nombre": "Caja"}, {"id_turno": 3})

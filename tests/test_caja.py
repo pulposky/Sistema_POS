@@ -76,8 +76,17 @@ t = {'id_turno': 5, 'id_usuario': 1, 'base_efectivo': 10000, 'apertura': datetim
 r = cc.cerrar_turno({'id_usuario': 1}, t, 29000)
 assert (r['esperado_efectivo'], r['contado'], r['diferencia']) == (30000, 29000, -1000)
 assert guardado[0][:3] == (5, 29000, 30000) and guardado[0][4] == 1 and bitacora[-1] == (1, 'cerrar_caja')
-r = cc.cerrar_turno({'id_usuario': 9}, t, None, forzado_por={'id_usuario': 9})
+r = cc.cerrar_turno({'id_usuario': 9}, t, None, forzado_por={'id_usuario': 9, 'rol': 'admin'})
 assert r['diferencia'] is None and guardado[1][4] == 9 and bitacora[-1] == (9, 'forzar_cierre')
+
+# --- test_forzar_sin_admin_lanza ---
+n = len(guardado)
+try:
+    cc.cerrar_turno({'id_usuario': 2}, t, None, forzado_por={'id_usuario': 2, 'rol': 'facturador'})
+    raise AssertionError('debía lanzar PermissionError')
+except PermissionError:
+    pass
+assert len(guardado) == n  # no cerró nada
 
 # --- test_anular_tarde_sin_turno_falla ---
 anuladas = []

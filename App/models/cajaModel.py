@@ -89,7 +89,12 @@ def devoluciones_en_turno(id_turno) -> list[dict]:
                       "FROM venta WHERE anulada_en_turno = %s AND id_turno != %s", (id_turno, id_turno))
 
 
+def turnos_abiertos() -> list[dict]:
+    return _consultar("SELECT t.*, u.nombre FROM pos_turno_caja t LEFT JOIN usuarios u ON u.id_usuario = t.id_usuario "
+                      "WHERE t.estado = 'ABIERTO'")
+
+
 def listar_turnos(desde, hasta) -> list[dict]:
     """Turnos con apertura entre las fechas (inclusive), con el nombre del cajero, del más nuevo al más viejo."""
     return _consultar("SELECT t.*, u.nombre FROM pos_turno_caja t LEFT JOIN usuarios u ON u.id_usuario = t.id_usuario "
-                      "WHERE DATE(t.apertura) BETWEEN %s AND %s ORDER BY t.id_turno DESC", (desde, hasta))
+                      "WHERE t.apertura >= %s AND t.apertura < %s + INTERVAL 1 DAY ORDER BY t.id_turno DESC", (desde, hasta))

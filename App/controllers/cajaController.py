@@ -3,6 +3,7 @@
 from datetime import date
 
 from models import bitacoraModel, cajaModel
+from utils.roles import es_administrador
 
 METODOS_TRANSFERENCIA = ("Transferencia", "Nequi", "Tarjeta")
 
@@ -58,7 +59,10 @@ def resumen(turno: dict, ventas: list[dict], devoluciones: list[dict]) -> dict:
 
 def cerrar_turno(usuario: dict, turno: dict, contado: float | None, forzado_por: dict | None = None) -> dict:
     """Cierra el turno y deja la bitácora. contado None = forzado sin conteo. Devuelve el resumen con
-    `contado` y `diferencia`. Lanza si no se pudo guardar; la bitácora va después y no lanza."""
+    `contado` y `diferencia`. Lanza si no se pudo guardar; la bitácora va después y no lanza.
+    PermissionError si `forzado_por` no es administrador."""
+    if forzado_por is not None and not es_administrador(forzado_por.get("rol")):
+        raise PermissionError("Solo un administrador puede forzar el cierre")
     r = resumen(turno, cajaModel.ventas_del_turno(turno["id_turno"]),
                 cajaModel.devoluciones_en_turno(turno["id_turno"]))
     r["contado"] = contado

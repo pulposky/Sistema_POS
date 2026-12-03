@@ -145,8 +145,11 @@ def cerrar_caja(contexto, turno: dict, cajero: dict, al_terminar: Callable[[], N
         except Exception as err:
             print(f"Error al mostrar el cierre: {err}")
         imprimir_cierre(pagina, r, cajero, turno)
-        if al_terminar:
-            al_terminar()
+        try:
+            if al_terminar:
+                al_terminar()
+        except Exception as err:
+            print(f"Error tras cerrar la caja: {err}")
 
     if forzado_por:
         confirmar(pagina, f"¿Forzar el cierre del turno #{turno['id_turno']} sin conteo de efectivo?",

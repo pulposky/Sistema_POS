@@ -875,12 +875,11 @@ def generar_factura_pdf(
 
 
 # ---------------- CIERRE DE CAJA ----------------
-COLUMNAS_CIERRE = 42  # el cierre usa papel de 80 mm
 
 
 def texto_cierre(resumen, usuario, turno):
-    """Líneas de 42 columnas del ticket de cierre de caja (las usan la impresora y el PDF)."""
-    ancho = COLUMNAS_CIERRE
+    """Líneas de 32 columnas del ticket de cierre de caja (las usan la impresora y el PDF)."""
+    ancho = COLUMNAS_TERMICA
 
     def plata(valor):
         valor = float(valor or 0)
@@ -903,7 +902,7 @@ def texto_cierre(resumen, usuario, turno):
         lineas.append(fila(f"{metodo} ({d['cantidad']})", plata(d["total"])))
     if "Mixto" in resumen["por_metodo"]:
         lineas += [fila("  En efectivo", plata(resumen["mixto_efectivo"])),
-                   fila("  En transferencia", plata(resumen["mixto_transferencia"]))]
+                   fila("  En transf.", plata(resumen["mixto_transferencia"]))]
     web, anuladas, dev = resumen["web"], resumen["anuladas"], resumen["devoluciones"]
     lineas += [fila(f"Pedidos web ({web['cantidad']})", plata(web["total"])),
                fila("  En efectivo", plata(web["efectivo"])),
@@ -922,14 +921,14 @@ def imprimir_cierre(resumen, usuario, turno):
 
 
 def generar_cierre_pdf(resumen, usuario, turno, abrir=False):
-    """PDF de 80 mm del cierre (respaldo sin impresora). Devuelve la ruta o None si falló."""
+    """PDF de 58 mm del cierre (respaldo sin impresora). Devuelve la ruta o None si falló."""
     try:
         from reportlab.platypus import Preformatted
         lineas = texto_cierre(resumen, usuario, turno)
         ruta = os.path.join(_carpeta_facturas("cierre"), f"cierre_{int(turno.get('id_turno') or 0):04d}.pdf")
-        estilo = ParagraphStyle("cierre", fontName="Courier", fontSize=7.5, leading=9)
-        doc = SimpleDocTemplate(ruta, pagesize=(80 * mm, len(lineas) * 9 + 40),
-                                leftMargin=4 * mm, rightMargin=4 * mm, topMargin=4 * mm, bottomMargin=4 * mm)
+        estilo = ParagraphStyle("cierre", fontName="Courier", fontSize=6.5, leading=8)  # Courier: 32 columnas caben en el ancho útil
+        doc = SimpleDocTemplate(ruta, pagesize=(ANCHO_TICKET, len(lineas) * 8 + 40),
+                                leftMargin=MARGEN_TICKET, rightMargin=MARGEN_TICKET, topMargin=4 * mm, bottomMargin=4 * mm)
         doc.build([Preformatted("\n".join(lineas), estilo)])
         if abrir:
             _abrir_archivo(ruta)

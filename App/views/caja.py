@@ -78,6 +78,9 @@ def caja(contexto: Contexto) -> Seccion:
             return
         try:
             turnos = cajaModel.listar_turnos(d, h)
+            vistos = {t["id_turno"] for t in turnos}  # los abiertos salen siempre, sin importar las fechas
+            turnos = sorted(turnos + [t for t in cajaModel.turnos_abiertos() if t["id_turno"] not in vistos],
+                            key=lambda t: t["id_turno"], reverse=True)
         except Exception as err:
             print(f"Error al listar los turnos: {err}")
             aviso(pagina, "No se pudieron leer los turnos.", "error")
