@@ -167,7 +167,7 @@ def listar_usuarios():
         cursor.execute(
             "SELECT u.id_usuario, u.nombre, u.usuario, u.rol, "
             "COALESCE(b.bloqueado_hasta > NOW(), 0) AS bloqueado "
-            "FROM usuarios u LEFT JOIN pos_bloqueo_login b ON b.usuario = u.usuario "
+            "FROM usuarios u LEFT JOIN pos_bloqueo_login b ON b.usuario = u.usuario COLLATE utf8mb4_general_ci "
             "ORDER BY u.nombre ASC"
         )
         return cursor.fetchall()
@@ -305,7 +305,7 @@ def eliminar_usuario(id_usuario):
         # Permisos y bloqueo del usuario se van con él (misma transacción)
         cursor.execute("DELETE FROM pos_permisos WHERE id_usuario = %s", (id_usuario,))
         cursor.execute(
-            "DELETE FROM pos_bloqueo_login WHERE usuario = (SELECT usuario FROM usuarios WHERE id_usuario = %s)",
+            "DELETE FROM pos_bloqueo_login WHERE usuario = (SELECT usuario COLLATE utf8mb4_general_ci FROM usuarios WHERE id_usuario = %s)",
             (id_usuario,))
         cursor.execute("DELETE FROM usuarios WHERE id_usuario = %s", (id_usuario,))
         conexion.commit()

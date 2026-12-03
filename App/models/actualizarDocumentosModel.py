@@ -48,6 +48,37 @@ CONFIGURACION = {
 }
 
 
+METODOS_PAGO = ("Efectivo", "Transferencia", "Nequi", "Mixto", "Credito", "Tarjeta")
+
+
+def pagos_de_venta_editada(cursor, venta, total, metodo):
+    """(pago_efectivo, pago_transferencia) que deja la edición de una venta; lanza ValueError si no se puede."""
+    metodo_antes = venta.get("metodo_pago")
+    if metodo != metodo_antes and metodo not in METODOS_PAGO:
+        raise ValueError("Método de pago no válido. Elija: " + ", ".join(METODOS_PAGO) + ".")
+    id_turno = venta.get("id_turno")
+    if id_turno is None:  # venta anterior a la caja: los pagos quedan como están
+        return venta.get("pago_efectivo"), venta.get("pago_transferencia")
+    cursor.execute("SELECT estado FROM pos_turno_caja WHERE id_turno = %s FOR UPDATE", (id_turno,))
+    turno = cursor.fetchone()
+    cambia = metodo != metodo_antes or abs(float(total) - float(venta.get("total") or 0)) > 0.005
+    if turno and turno.get("estado") != "ABIERTO":
+        if cambia:
+            raise ValueError("El turno de caja de esta venta ya está cerrado: no se puede cambiar el total ni el método de pago.")
+        return venta.get("pago_efectivo"), venta.get("pago_transferencia")
+    total = float(total)
+    if metodo == "Efectivo":
+        return total, 0
+    if metodo in ("Transferencia", "Nequi", "Tarjeta"):
+        return 0, total
+    if metodo == "Credito":
+        return 0, 0
+    if metodo == "Mixto":
+        transferencia = min(float(venta.get("pago_transferencia") or 0), total)
+        return total - transferencia, transferencia
+    return venta.get("pago_efectivo"), venta.get("pago_transferencia")  # método viejo sin cambios
+
+
 def actualizar_documento(tipo, numero, cabecera, detalles):
     """Reemplaza cabecera y detalle, conservando el inventario consistente.
 
@@ -139,7 +170,7 @@ def actualizar_documento(tipo, numero, cabecera, detalles):
         # Se usa FOR UPDATE para bloquear la fila y prevenir ediciones
         # concurrentes (que otro usuario edite el mismo documento a la vez)
         cursor.execute(
-            f"SELECT estado{', id_apartado' if tipo == 'VENTA' else ''} FROM {config['cabecera']} WHERE {config['id']} = %s FOR UPDATE",
+            f"SELECT estado{', id_apartado, total, metodo_pago, id_turno, pago_efectivo, pago_transferencia' if tipo == 'VENTA' else ''} FROM {config['cabecera']} WHERE {config['id']} = %s FOR UPDATE",
             (numero,),
         )
 
@@ -192,7 +223,13 @@ def actualizar_documento(tipo, numero, cabecera, detalles):
         # PASO 5: Verificar stock suficiente para documentos de salida
         # Solo se verifica para ventas (-1) y remisiones (-1), no para compras (+1)
         if config["movimiento"] < 0:
+            antes = {}
+            for detalle in anteriores:
+                antes[detalle["id_producto"]] = antes.get(detalle["id_producto"], 0) + float(detalle["cantidad"])
             for id_producto, cantidad in cantidades_nuevas.items():
+                # Solo se exige stock por las unidades que aumentan frente a lo guardado
+                if cantidad <= antes.get(id_producto, 0):
+                    continue
                 # Bloquea la fila del producto con FOR UPDATE para lectura segura
                 cursor.execute(
                     "SELECT stock FROM producto WHERE id_producto = %s FOR UPDATE",
@@ -215,13 +252,16 @@ def actualizar_documento(tipo, numero, cabecera, detalles):
         # Cada tipo tiene diferentes campos en su cabecera
         if tipo == "VENTA":
             # Actualiza todos los campos de la venta: fecha, total, método de pago,
-            # cliente, dinero recibido, cambio y notas
+            # cliente, dinero recibido, cambio y notas; y los pagos de la caja
+            metodo = cabecera["metodo_pago"]
+            efectivo, transferencia = pagos_de_venta_editada(cursor, documento, total, metodo)
             cursor.execute(
                 "UPDATE venta SET fecha=%s, total=%s, metodo_pago=%s, id_cliente=%s, "
-                "dinero_recibido=%s, cambio=%s, notas=%s WHERE id_venta=%s",
-                (cabecera["fecha"], total, cabecera["metodo_pago"], cabecera["id_tercero"],
+                "dinero_recibido=%s, cambio=%s, notas=%s, pago_efectivo=%s, pago_transferencia=%s "
+                "WHERE id_venta=%s",
+                (cabecera["fecha"], total, metodo, cabecera["id_tercero"],
                  cabecera.get("dinero_recibido", 0), cabecera.get("cambio", 0),
-                 cabecera.get("notas", ""), numero),
+                 cabecera.get("notas", ""), efectivo, transferencia, numero),
             )
         elif tipo == "COMPRA":
             # Actualiza los campos de la compra: fecha, total y proveedor

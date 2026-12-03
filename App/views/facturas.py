@@ -16,9 +16,11 @@ import flet as ft
 from controllers import ventasController as ventas_controller
 from controllers.actualizarDocumentosController import actualizar_documento, cargar_documento
 from controllers.facturasController import (
-    acciones_permitidas, anular_documento, filtrar_documentos, listar_documentos, vista_documento,
+    acciones_permitidas, anular_documento, filtrar_documentos, listar_documentos, productos_a_elegir,
+    vista_documento,
 )
 from models import bitacoraModel
+from models.actualizarDocumentosModel import METODOS_PAGO
 from ui.componentes import aviso, aviso_pdf, boton_accion
 from ui.shell import Seccion, Contexto
 from utils.InformeExcel import crear_informe_tabla
@@ -247,8 +249,8 @@ def facturas(contexto: Contexto) -> Seccion:
             aviso(pagina, "Las ventas de pedidos web no se anulan desde el POS.", "error")
             return
         es_venta = doc["tipo"] == "VENTA"
-        casillas = [ft.Checkbox(label=p.get("nombre", "Sin nombre"), value=True, data=p.get("id"))
-                    for p in doc["lineas"]]
+        casillas = [ft.Checkbox(label=f"{p['nombre']} ({p['cantidad']:g})", value=True, data=p["id"])
+                    for p in productos_a_elegir(doc["lineas"])]
         por_producto = ft.Column(casillas, visible=False)
         opcion = ft.RadioGroup(value="todo", content=ft.Column([
             ft.Radio(value="todo", label="Devolver todo al inventario: el producto volvió en buen estado"),
@@ -304,8 +306,13 @@ def facturas(contexto: Contexto) -> Seccion:
         fecha = ft.TextField(label="Fecha (DD/MM/AAAA HH:MM)", width=220, value=_texto_fecha(cab.get("fecha")))
         tercero = ft.TextField(label="Cliente / proveedor", width=260, read_only=True,
                                value=(elegido["tercero"] or {}).get("nombre", ""))
-        metodo_pago = ft.TextField(label="Método de pago", width=180, value=cab.get("metodo_pago", "") or "",
-                                   visible=tipo == "VENTA")
+        metodo_actual = cab.get("metodo_pago", "") or ""
+        # Lista fija; un método viejo se conserva como opción para poder seguir editando la venta
+        metodo_pago = ft.Dropdown(label="Método de pago", width=180, value=metodo_actual or None,
+                                  visible=tipo == "VENTA",
+                                  options=[ft.dropdown.Option(m) for m in
+                                           ((metodo_actual,) if metodo_actual and metodo_actual not in METODOS_PAGO else ())
+                                           + METODOS_PAGO])
         recibido = ft.TextField(label="Dinero recibido", width=150, visible=tipo == "VENTA",
                                 value=str(cab.get("dinero_recibido", 0) or 0))
         cambio = ft.TextField(label="Cambio", width=120, visible=tipo == "VENTA",
@@ -400,7 +407,7 @@ def facturas(contexto: Contexto) -> Seccion:
                     devuelto = ventas_controller.numero_valido(cambio.value, -1)
                     if entregado is None or devuelto is None:
                         raise ValueError("Dinero recibido o cambio inválido.")
-                    cabecera.update(metodo_pago=metodo_pago.value.strip(), dinero_recibido=entregado,
+                    cabecera.update(metodo_pago=(metodo_pago.value or "").strip(), dinero_recibido=entregado,
                                     cambio=devuelto)
                 elif tipo == "REMISION":
                     cabecera["tipo_remision"] = tipo_remision.value.strip()

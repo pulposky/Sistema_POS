@@ -85,6 +85,13 @@ def test_anular_con_permiso_propio_y_fallo():
         assert len(bitacora) == antes  # no se anuló: no se registra
 
 
+def test_una_casilla_por_producto():  # I4
+    lineas = [{"id": 3, "nombre": "Abono", "cantidad": 2}, {"id": 4, "nombre": "Cal", "cantidad": 1},
+              {"id": 3, "nombre": "Abono", "cantidad": 3}]
+    assert fc.productos_a_elegir(lineas) == [{"id": 3, "nombre": "Abono", "cantidad": 5.0},
+                                             {"id": 4, "nombre": "Cal", "cantidad": 1.0}]
+
+
 for nombre, f in list(globals().items()):
     if nombre.startswith("test_"):
         llamadas.clear(), bitacora.clear()

@@ -179,6 +179,15 @@ def vista_documento(tipo, numero):
     }
 
 
+def productos_a_elegir(lineas):
+    """Una entrada por producto, con la cantidad total de sus líneas: [{'id', 'nombre', 'cantidad'}]."""
+    unicos = {}
+    for l in lineas:
+        u = unicos.setdefault(l.get("id"), {"id": l.get("id"), "nombre": l.get("nombre", "Sin nombre"), "cantidad": 0})
+        u["cantidad"] += float(l.get("cantidad", 0) or 0)
+    return list(unicos.values())
+
+
 def anular_documento(tipo, numero, usuario, autoriza, motivo, devolver=None):
     """Anula el documento con la misma llamada de cada módulo y deja la bitácora `anular`.
     `devolver` (solo VENTA): ids de producto cuya línea vuelve al stock. Lanza PermissionError sin permiso
