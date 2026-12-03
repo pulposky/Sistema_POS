@@ -90,11 +90,22 @@ assert teclas == ["F2"]
 # Ctrl+1 salta al primer ítem visible
 otros = []
 shell.registrar("pedidos_web", lambda ctx: Seccion(ft.Text("web"), al_mostrar=lambda: otros.append("web")))
-pagina.on_keyboard_event(tecla("2", ctrl=True))
+pagina.on_keyboard_event(tecla("3", ctrl=True))
 assert otros == ["web"]
-# Ctrl+2 sobre la sección ya activa no hace nada (ni vuelve a llamar al_mostrar)
-pagina.on_keyboard_event(tecla("2", ctrl=True))
+# Ctrl+3 sobre la sección ya activa no hace nada (ni vuelve a llamar al_mostrar)
+pagina.on_keyboard_event(tecla("3", ctrl=True))
 assert otros == ["web"]
+# El menú: Caja va justo después de Vender, y Ctrl+1..9 llega a los nueve primeros
+from ui.shell import ITEMS_MENU
+assert [c for c, *_ in ITEMS_MENU][:3] == ["vender", "caja", "pedidos_web"]
+assert [c for c, _ in items_visibles({"rol": "admin"})][1] == "caja"
+assert dict(items_visibles({"rol": "facturador"}))["caja"] is False
+nueve = []
+shell.registrar("soporte", lambda ctx: Seccion(ft.Text("s")))
+shell.ir_a = lambda clave, **kw: nueve.append(clave)
+pagina.on_keyboard_event(tecla("9", ctrl=True))
+assert nueve == [shell._visibles[8][0]], nueve
+del shell.ir_a
 # AltGr (ctrl+alt) + 1 no cambia de sección: se está escribiendo "|"
 n_vender = len(mostradas)
 pagina.on_keyboard_event(tecla("1", ctrl=True, alt=True))
@@ -300,5 +311,23 @@ assert anotadas == []  # cancelado: sin bitácora
 shell_con({"id_usuario": 2, "rol": "facturador"}, lambda cb: cb(jefe)).exigir(
     "descuentos", lambda a, m: None, accion="descuento", detalle="10%")
 assert anotadas == [((2, "descuento", "10%"), {"id_autoriza": 1, "motivo": None})], anotadas
+
+# Diálogo de monto de la caja: Enter acepta (número >= 0), Esc cancela
+import asyncio
+from utils.cajaDialogos import pedir_monto
+pag = PaginaFalsa()
+montos = []
+dlg = pedir_monto(pag, "Abrir caja", "Base", montos.append)
+dlg.open = True
+for malo in ("abc", "-5", "nan", "inf", ""):
+    dlg.content.controls[-1].value = malo
+    asyncio.run(dlg.al_teclado(tecla("Enter")))
+assert montos == [] and dlg.open is not False
+dlg.content.controls[-1].value = "50000"
+asyncio.run(dlg.al_teclado(tecla("Enter")))
+assert montos == [50000.0] and dlg.open is False
+dlg2 = pedir_monto(pag, "Cerrar caja", "Efectivo contado", montos.append)
+asyncio.run(dlg2.al_teclado(tecla("Escape")))
+assert montos == [50000.0, False]
 
 print("OK")

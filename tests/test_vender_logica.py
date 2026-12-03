@@ -137,6 +137,7 @@ class Pagina:
 abono = {"id_producto": 1, "codigo": "770", "nombre": "Abono", "precio": 1000, "stock": 50,
          "unidad": "UND", "descuento": 0}
 vista.buscar_productos_bd = lambda t: [abono]
+vista.revisar_caja = lambda ctx, *a: True  # con la caja abierta (sin tocar la base real)
 vc.obtener_presentaciones = lambda idp: []
 pagos = []  # (total, callback) de cada diálogo de pago abierto
 vista.metodo_pago_view = lambda pag, total, cb, **kw: pagos.append((total, cb)) or ft.AlertDialog()
@@ -163,6 +164,11 @@ campo_cantidad().value = "5"
 assert tecla("F2")
 total, cb = pagos[-1]
 assert total == 1000 and campo_cantidad().value == "1"
+# Sin caja abierta (o con turno viejo) F2 no abre el pago
+n_pagos = len(pagos)
+vista.revisar_caja = lambda ctx, *a: False
+assert tecla("F2") and len(pagos) == n_pagos
+vista.revisar_caja = lambda ctx, *a: True
 # Segundo F2 con el diálogo abierto: no abre otro
 assert pag.overlay[-1].open  # el diálogo de pago sigue abierto
 tecla("F2"); assert len(pagos) == 1

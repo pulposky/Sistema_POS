@@ -52,4 +52,23 @@ gf._carpeta_facturas = lambda tipo=None: tempfile.mkdtemp()
 ruta = gf.generar_factura_pdf(1, {"nombre": "Ana"}, {"nombre": "Caja"}, base["productos"],
                               12500, "Efectivo", 12500, 0, abrir=False, envio=6000, descuento=3500)
 assert ruta and os.path.getsize(ruta) > 0, ruta
+
+# Ticket de cierre de caja: 42 columnas, con las cuentas del turno
+def test_texto_cierre():
+    from controllers import cajaController as cc
+    v = lambda m, t, e, tr: {"metodo_pago": m, "total": t, "estado": "ACTIVA", "pago_efectivo": e,
+                             "pago_transferencia": tr, "id_apartado": None}
+    r = cc.resumen({"base_efectivo": 100000}, [v("Efectivo", 20000, 20000, 0), v("Nequi", 30000, 0, 30000)], [])
+    r["contado"], r["diferencia"] = 115000, 115000 - r["esperado_efectivo"]
+    lineas = gf.texto_cierre(r, {"nombre": "Caja"}, {"id_turno": 3, "apertura": "2026-01-01 08:00:00"})
+    t = "\n".join(lineas)
+    for esperado in ("CIERRE DE CAJA", "Mi Negocio", "Efectivo (1)", "$20,000", "Nequi (1)", "$30,000",
+                     "Esperado", "$120,000", "Contado", "$115,000", "Diferencia", "-$5,000"):
+        assert esperado in t, esperado
+    assert all(len(l) <= 42 for l in lineas), [l for l in lineas if len(l) > 42]
+    r["contado"], r["diferencia"] = None, None  # cierre forzado
+    assert "sin conteo" in "\n".join(gf.texto_cierre(r, {"nombre": "Caja"}, {"id_turno": 3}))
+    ruta = gf.generar_cierre_pdf(r, {"nombre": "Caja"}, {"id_turno": 3})
+    assert ruta and os.path.getsize(ruta) > 0, ruta
+test_texto_cierre()
 print("OK")

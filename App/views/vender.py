@@ -18,12 +18,14 @@ import flet as ft
 
 from controllers import ventasController as ventas_controller
 from controllers.esperaController import DocumentosEnEspera
+from models import cajaModel
 from models.ventasModel import buscar_producto as buscar_productos_bd
 from ui.componentes import aviso, aviso_pdf, boton_accion, confirmar
 from ui.componentes import celda_editable as celda_comun
 from ui.shell import Seccion, Contexto
 from utils.buscarCliente import buscar_cliente_view
 from utils.buscarProducto import buscar_producto_view
+from utils.cajaDialogos import cerrar_caja, revisar_caja
 from utils.crearP_C import Crear
 from utils.metodoPago import metodo_pago_view
 
@@ -365,6 +367,8 @@ def vender(contexto: Contexto) -> Seccion:
         if not doc["productos"]:
             aviso(pagina, "Agrega productos antes de cobrar.", "info")
             return
+        if not revisar_caja(contexto):  # sin turno o con turno viejo: abre la caja o el cierre
+            return
         if dialogo_pago is not None and dialogo_pago.open:  # F2 o clic repetido
             return
         # Un cambio escrito sin Enter no cuenta: se redibuja para que lo visible sea lo que se cobra
@@ -375,6 +379,18 @@ def vender(contexto: Contexto) -> Seccion:
         _abrir_dialogo(pagina, dialogo_pago)
 
     # ---------------- OTROS ----------------
+    def cerrar_caja_actual(e=None):
+        try:
+            turno = cajaModel.turno_abierto(usuario.get("id_usuario"))
+        except Exception as err:
+            print(f"Error al leer el turno: {err}")
+            aviso(pagina, "No se pudo leer la caja (¿base de datos sin conexión?).", "error")
+            return
+        if turno:
+            cerrar_caja(contexto, turno, usuario)
+        else:
+            aviso(pagina, "No tienes una caja abierta.", "info")
+
     def crear_producto_o_cliente():
         _abrir_dialogo(pagina, Crear(pagina, lambda _opcion: None))
 
@@ -411,6 +427,7 @@ def vender(contexto: Contexto) -> Seccion:
         boton("Pedidos web", ft.Icons.SHOPPING_BAG, "F9"),
         boton("Facturas", ft.Icons.RECEIPT_LONG, "F6"),
         boton("Borrar", ft.Icons.DELETE, "F5", "borrar"),
+        boton_accion("Cerrar caja", ft.Icons.LOCK, cerrar_caja_actual),
     ], wrap=True, spacing=6)
 
     panel_izquierdo = ft.Column([
@@ -447,6 +464,7 @@ def vender(contexto: Contexto) -> Seccion:
 
     def al_mostrar():
         pagina.run_task(enfocar_buscador)
+        revisar_caja(contexto)  # sin caja abierta, ofrece abrirla antes de vender
 
     def puede_salir():
         avisos = []

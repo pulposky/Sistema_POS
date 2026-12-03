@@ -872,3 +872,68 @@ def generar_factura_pdf(
         import traceback
         traceback.print_exc()
         return None
+
+
+# ---------------- CIERRE DE CAJA ----------------
+COLUMNAS_CIERRE = 42  # el cierre usa papel de 80 mm
+
+
+def texto_cierre(resumen, usuario, turno):
+    """Líneas de 42 columnas del ticket de cierre de caja (las usan la impresora y el PDF)."""
+    ancho = COLUMNAS_CIERRE
+
+    def plata(valor):
+        valor = float(valor or 0)
+        return f"-${-valor:,.0f}" if valor < 0 else f"${valor:,.0f}"
+
+    def fila(etiqueta, valor):
+        etiqueta = str(etiqueta)[:ancho - len(valor) - 1]
+        return etiqueta + valor.rjust(ancho - len(etiqueta))
+
+    def fecha(f):
+        return f.strftime("%d/%m/%Y %H:%M") if hasattr(f, "strftime") else str(f or "-")
+
+    negocio = datos_negocio()
+    lineas = [l.center(ancho) for l in textwrap.wrap(str(negocio["nombre"]), ancho)]
+    lineas += ["CIERRE DE CAJA".center(ancho), "-" * ancho]
+    lineas += textwrap.wrap(f"Turno: #{turno.get('id_turno', '-')}  Cajero: {_nombre_usuario(usuario)}", ancho)
+    lineas += [f"Apertura: {fecha(turno.get('apertura'))}", f"Cierre:   {fecha(turno.get('cierre') or datetime.now())}",
+               fila("Base:", plata(resumen["base"])), "-" * ancho, "VENTAS POR METODO"]
+    for metodo, d in resumen["por_metodo"].items():
+        lineas.append(fila(f"{metodo} ({d['cantidad']})", plata(d["total"])))
+    if "Mixto" in resumen["por_metodo"]:
+        lineas += [fila("  En efectivo", plata(resumen["mixto_efectivo"])),
+                   fila("  En transferencia", plata(resumen["mixto_transferencia"]))]
+    web, anuladas, dev = resumen["web"], resumen["anuladas"], resumen["devoluciones"]
+    lineas += [fila(f"Pedidos web ({web['cantidad']})", plata(web["total"])),
+               fila("  En efectivo", plata(web["efectivo"])),
+               fila(f"Anuladas ({anuladas['cantidad']})", plata(anuladas["total"])),
+               fila(f"Devoluciones ({dev['cantidad']})", plata(dev["efectivo"])), "-" * ancho,
+               fila("Esperado:", plata(resumen["esperado_efectivo"]))]
+    contado, diferencia = resumen.get("contado"), resumen.get("diferencia")
+    lineas.append(fila("Contado:", "sin conteo" if contado is None else plata(contado)))
+    lineas.append(fila("Diferencia:", "-" if diferencia is None else plata(diferencia)))
+    return lineas
+
+
+def imprimir_cierre(resumen, usuario, turno):
+    """Imprime el cierre en la térmica. True si salió."""
+    return imprimir_ticket_termico("\r\n".join(texto_cierre(resumen, usuario, turno)) + "\r\n\r\n\r\n")
+
+
+def generar_cierre_pdf(resumen, usuario, turno, abrir=False):
+    """PDF de 80 mm del cierre (respaldo sin impresora). Devuelve la ruta o None si falló."""
+    try:
+        from reportlab.platypus import Preformatted
+        lineas = texto_cierre(resumen, usuario, turno)
+        ruta = os.path.join(_carpeta_facturas("cierre"), f"cierre_{int(turno.get('id_turno') or 0):04d}.pdf")
+        estilo = ParagraphStyle("cierre", fontName="Courier", fontSize=7.5, leading=9)
+        doc = SimpleDocTemplate(ruta, pagesize=(80 * mm, len(lineas) * 9 + 40),
+                                leftMargin=4 * mm, rightMargin=4 * mm, topMargin=4 * mm, bottomMargin=4 * mm)
+        doc.build([Preformatted("\n".join(lineas), estilo)])
+        if abrir:
+            _abrir_archivo(ruta)
+        return ruta
+    except Exception as err:
+        print(f"Error al generar el PDF del cierre: {err}")
+        return None

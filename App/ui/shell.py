@@ -44,6 +44,7 @@ class Contexto:
 # (clave, texto, icono, solo_admin)
 ITEMS_MENU = [
     ("vender", "Vender", ft.Icons.POINT_OF_SALE, False),
+    ("caja", "Caja", ft.Icons.ACCOUNT_BALANCE_WALLET, False),
     ("pedidos_web", "Pedidos web", ft.Icons.SHOPPING_BAG, False),
     ("facturas", "Facturas", ft.Icons.RECEIPT_LONG, False),
     ("inventario", "Inventario", ft.Icons.INVENTORY_2, False),
@@ -322,8 +323,8 @@ class Shell:
             elif e.key == "Escape":
                 self._cerrar_dialogo(dialogo)
             return
-        # Ctrl+1..7; AltGr llega como ctrl+alt y no debe cambiar de sección al escribir @, # o |
-        if self.usuario and e.ctrl and not e.alt and not e.shift and len(e.key) == 1 and e.key in "1234567":
+        # Ctrl+1..9; AltGr llega como ctrl+alt y no debe cambiar de sección al escribir @, # o |
+        if self.usuario and e.ctrl and not e.alt and not e.shift and len(e.key) == 1 and e.key in "123456789":
             indice = int(e.key) - 1
             if indice < len(self._visibles):
                 clave = self._visibles[indice][0]
