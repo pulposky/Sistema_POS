@@ -15,13 +15,13 @@ F5 borrar, F6/F7 consultar, F8 crear producto/cliente.
 import flet as ft
 
 from controllers import remisionController as remision_controller
+from controllers.facturasController import anular_documento
 from controllers.esperaController import DocumentosEnEspera
 from ui.componentes import aviso, boton_accion, celda_editable, confirmar
 from ui.shell import Seccion, Contexto
 from utils.buscarCliente import buscar_cliente_view
 from utils.buscarProducto import buscar_producto_view
 from utils.crearP_C import Crear
-from utils.roles import es_facturador
 
 MOTIVO_CON_NOTAS = "Retiro Transformacion"
 
@@ -147,7 +147,7 @@ def remision(contexto: Contexto) -> Seccion:
         _abrir_dialogo(pagina, buscar_cliente_view(pagina, seleccionar_cliente))
 
     def crear_producto_o_cliente():
-        _abrir_dialogo(pagina, Crear(pagina, lambda _opcion: None))
+        _abrir_dialogo(pagina, Crear(pagina, lambda _opcion: None, exigir=contexto.exigir))
 
     # ---------------- REMISIONES EN ESPERA ----------------
     def salir_consulta():
@@ -175,21 +175,17 @@ def remision(contexto: Contexto) -> Seccion:
 
     def borrar():
         if consulta:
-            if es_facturador(usuario.get("rol")):
-                aviso(pagina, "No tienes permisos para anular remisiones.", "error")
-                return
             id_remision = consulta["id"]
 
-            def anular(si):
+            def anular(admin, motivo):
                 nonlocal consulta
-                if not si:
-                    return
                 try:
-                    ok = remision_controller.borrar_remision(id_remision)
+                    anular_documento("REMISION", id_remision, usuario, admin, motivo)
+                except (PermissionError, ValueError, RuntimeError) as err:
+                    aviso(pagina, str(err), "error")
+                    return
                 except Exception as err:
-                    print(f"Error borrando la remisión: {err}")
-                    ok = False
-                if not ok:
+                    print(f"Error anulando la remisión: {err}")
                     aviso(pagina, "No fue posible anular la remisión.", "error")
                     return
                 aviso(pagina, f"Remisión #{id_remision:04d} anulada.", "info")
@@ -197,7 +193,7 @@ def remision(contexto: Contexto) -> Seccion:
                 consulta = None
                 pintar()
 
-            confirmar(pagina, f"¿Deseas anular la remisión #{id_remision:04d}?", anular)
+            contexto.exigir("anular_editar", anular, motivo=True)
             return
         if not espera.actual["productos"] and not espera.actual["cliente"]:
             return

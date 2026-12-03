@@ -15,6 +15,7 @@ F5 borrar/anular, F6/F7 consultar, F8 crear producto/proveedor.
 import flet as ft
 
 from controllers import comprasController as compras_controller
+from controllers.facturasController import anular_documento
 from controllers.esperaController import DocumentosEnEspera
 from ui.componentes import aviso, boton_accion, celda_editable, confirmar
 from ui.shell import Seccion, Contexto
@@ -22,7 +23,6 @@ from utils.buscarProducto import buscar_producto_view
 from utils.buscarProveedor import buscar_proveedor_view
 from utils.crearP_C import Crear
 from utils.metodoPago import metodo_pago_view
-from utils.roles import es_facturador
 
 
 def _compra_nueva() -> dict:
@@ -150,7 +150,7 @@ def compras_view(contexto: Contexto) -> Seccion:
         def creado(datos):
             if datos.get("id_proveedor") and not consulta:
                 seleccionar_proveedor(datos)
-        _abrir_dialogo(pagina, Crear(pagina, creado, tipo_tercero="proveedor"))
+        _abrir_dialogo(pagina, Crear(pagina, creado, tipo_tercero="proveedor", exigir=contexto.exigir))
 
     # ---------------- COMPRAS EN ESPERA ----------------
     def salir_consulta():
@@ -178,21 +178,17 @@ def compras_view(contexto: Contexto) -> Seccion:
 
     def borrar_o_anular():
         if consulta:
-            if es_facturador(usuario.get("rol")):
-                aviso(pagina, "No tienes permisos para anular compras.", "error")
-                return
             id_compra = consulta["id"]
 
-            def anular(si):
+            def anular(admin, motivo):
                 nonlocal consulta
-                if not si:
-                    return
                 try:
-                    ok = compras_controller.anular_compra(id_compra)
+                    anular_documento("COMPRA", id_compra, usuario, admin, motivo)
+                except (PermissionError, ValueError, RuntimeError) as err:
+                    aviso(pagina, str(err), "error")
+                    return
                 except Exception as err:
                     print(f"Error anulando la compra: {err}")
-                    ok = False
-                if not ok:
                     aviso(pagina, "No fue posible anular la compra.", "error")
                     return
                 aviso(pagina, f"Compra #{id_compra:04d} anulada.", "info")
@@ -200,7 +196,7 @@ def compras_view(contexto: Contexto) -> Seccion:
                 consulta = None
                 pintar()
 
-            confirmar(pagina, f"¿Deseas anular la compra #{id_compra:04d}?", anular)
+            contexto.exigir("anular_editar", anular, motivo=True)
             return
         if not espera.actual["productos"] and not espera.actual["proveedor"]:
             return

@@ -40,6 +40,15 @@ cantidad.value = "2"
 cantidad.on_submit(None)
 assert agregados and agregados[0]["cantidad"] == 2 and agregados[0]["nombre"] == "Abono Orgánico"
 
+# Enter antes de que corra la búsqueda de 250 ms: busca el texto actual y elige ese producto (I7)
+dlg3 = bp.buscar_producto_view(pagina, agregados.append, texto_inicial="abono organico")
+campo3 = dlg3.content.controls[0].controls[0]
+campo3.value = "abono quimico"
+campo3.on_submit(None)
+cant3 = dlg3.content.controls[-2]
+cant3.on_submit(None)
+assert agregados[-1]["nombre"] == "Abono Químico" and consultas[-1] == "abono quimico"
+
 # flechas, Esc y mínimo de caracteres
 evento = lambda k: SimpleNamespace(key=k)
 asyncio.run(dlg.al_teclado(evento("ArrowDown")))

@@ -36,7 +36,7 @@ from utils.notificaciones import mostrar_notificacion
 # =========================================================
 
 
-def Crear(pagina: ft.Page, callback, tipo_tercero="cliente"):
+def Crear(pagina: ft.Page, callback, tipo_tercero="cliente", exigir=None):
     """
     Crea el diálogo de creación de productos, clientes o proveedores.
 
@@ -48,6 +48,8 @@ def Crear(pagina: ft.Page, callback, tipo_tercero="cliente"):
         tipo_tercero (str): Tipo de tercero a crear. Puede ser "cliente"
             o "proveedor". Determina si se muestra el formulario de cliente
             o el de proveedor al elegir la segunda opción del radio.
+        exigir (callable): `contexto.exigir`; crear un producto pide el permiso
+            editar_productos (crear un cliente o proveedor queda libre).
 
     Retorna:
         ft.AlertDialog: Componente de diálogo listo para mostrarse.
@@ -438,7 +440,10 @@ def Crear(pagina: ft.Page, callback, tipo_tercero="cliente"):
         elif fase == "crear_usuario":
             guardar_usuario()
         elif fase == "crear_producto":
-            guardar_producto()
+            if exigir:
+                exigir("editar_productos", lambda admin, motivo: guardar_producto())
+            else:
+                guardar_producto()
 
     # -------- TECLADO --------
 

@@ -101,9 +101,16 @@ assert isinstance(tabla.rows[0].cells[2].content, ft.Text) and "sin guardar" in 
 n =len(pag.overlay); tecla("F3"); assert len(pag.overlay) == n + 1 and "consultando" in avisos()[-1]
 assert tecla("F4") and sec.contenido.controls[0].controls[0].controls[0].value == "Compra nueva" and len(tabla.rows) == 1
 facturador = dict(admin, rol="Facturador")
-sec2 = vista.compras_view(Contexto(pag, facturador, lambda *a, **k: None, None))
+# I5: anular pasa por exigir("anular_editar", motivo=True) y por anular_documento (con su bitácora)
+pedidas, anuladas = [], []
+sec2 = vista.compras_view(Contexto(pag, facturador, lambda *a, **k: None, None,
+                                   exigir=lambda permiso, al, **k: pedidas.append((permiso, al, k))))
+vista.anular_documento = lambda *a: anuladas.append(a)
 sec2.al_teclado(type("T", (), dict(key="F6"))()); sec2.al_teclado(type("T", (), dict(key="F5"))())
-assert "No tienes permisos" in avisos()[-1]
+assert [(p, k) for p, _, k in pedidas] == [("anular_editar", {"motivo": True})] and anuladas == []
+pedidas[0][1](None, "error de captura")
+assert anuladas[0][0] == "COMPRA" and anuladas[0][1] == 7 and anuladas[0][4] == "error de captura"
+assert "anulada" in avisos()[-1]
 
 # Controlador real: ya guardada pero el PDF revienta -> se devuelve la compra sin PDF
 cc.guardar_compra = lambda datos, productos: 11

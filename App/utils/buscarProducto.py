@@ -75,6 +75,7 @@ def buscar_producto_view(pagina: ft.Page, agregar_producto_a_tabla, mostrar_prec
 
     # Búsqueda pendiente (se cancela si el usuario sigue escribiendo)
     busqueda_pendiente = None
+    ultimo_buscado = None  # texto de la última búsqueda que ya pintó resultados
 
     # Tamaño del diálogo: ~80 % de la ventana
     ancho = int((getattr(pagina, "width", None) or 1100) * 0.8)
@@ -89,7 +90,7 @@ def buscar_producto_view(pagina: ft.Page, agregar_producto_a_tabla, mostrar_prec
         autofocus=True,
         on_change=lambda e: programar_busqueda(),
         # Enter elige el producto marcado
-        on_submit=lambda e: seleccionar_producto(),
+        on_submit=lambda e: elegir_al_enter(),
     )
 
     # Campo donde el usuario escribe la cantidad del producto seleccionado
@@ -209,8 +210,20 @@ def buscar_producto_view(pagina: ft.Page, agregar_producto_a_tabla, mostrar_prec
         except Exception as err:
             mensaje.value = f"Error en busqueda: {err}"
 
+    def elegir_al_enter():
+        """Enter antes de que corra la búsqueda de 250 ms: busca primero el texto actual y luego elige."""
+        nonlocal busqueda_pendiente
+        texto = campo_busqueda.value.strip()
+        if fase == "buscar" and texto != ultimo_buscado:
+            if busqueda_pendiente:
+                busqueda_pendiente.cancel()
+                busqueda_pendiente = None
+            buscar_ahora(texto)
+        seleccionar_producto()
+
     def mostrar_resultados(encontrados, texto):
-        nonlocal productos_encontrados, index_seleccionado
+        nonlocal productos_encontrados, index_seleccionado, ultimo_buscado
+        ultimo_buscado = texto
         productos_encontrados = encontrados
         index_seleccionado = 0
         mensaje.value = "No se encontraron productos" if texto and not encontrados else ""

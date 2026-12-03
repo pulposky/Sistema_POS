@@ -338,5 +338,35 @@ assert montos == [50000.0] and dlg.open is False
 dlg2 = pedir_monto(pag, "Cerrar caja", "Efectivo contado", montos.append)
 asyncio.run(dlg2.al_teclado(tecla("Escape")))
 assert montos == [50000.0, False]
+# M3: el punto o la coma separan miles en pesos
+from utils.cajaDialogos import leer_monto
+assert leer_monto("100.000") == leer_monto("100,000") == leer_monto("100000") == 100000.0
+assert leer_monto("1.250.000") == 1250000.0 and leer_monto("1,5") == 1.5 and leer_monto("0") == 0.0
+assert leer_monto("abc") is None and leer_monto("") is None and leer_monto("nan") is None
+dlg3 = pedir_monto(pag, "Abrir caja", "Base", montos.append)
+dlg3.content.controls[-1].value = "100.000"
+asyncio.run(dlg3.al_teclado(tecla("Enter")))
+assert montos[-1] == 100000.0, montos
+
+# test_claves_falladas_sobreviven_a_cerrar_el_dialogo (I1)
+from utils import solicitarAdmin
+solicitarAdmin.autenticar_admin = lambda password: None
+bitacoraModel.registrar = lambda *a, **k: None
+cont = Shell(PaginaFalsa())
+cont.usuario = {"id_usuario": 3, "rol": "facturador"}
+cont._pintar = lambda: None
+resp = []
+for ronda in range(2):  # 4 fallos + Esc, y otra vez: el 5.o fallo debe bloquear
+    cont.pedir_admin(resp.append)
+    dlg = [c for c in cont.pagina.overlay if isinstance(c, ft.AlertDialog)][-1]
+    for _ in range(4 if ronda == 0 else 1):
+        dlg.actions[1].on_click(None)
+    if ronda == 0:
+        dlg.actions[0].on_click(None)
+assert cont._clave_bloqueada_hasta is not None
+solicitarAdmin.autenticar_admin = lambda password: {"id_usuario": 1}
+cont._clave_bloqueada_hasta = datetime.now() - timedelta(seconds=1)  # bloqueo vencido: vuelve a cero
+cont.pedir_admin(resp.append)
+assert cont._claves_falladas == 0 and cont._clave_bloqueada_hasta is None
 
 print("OK")

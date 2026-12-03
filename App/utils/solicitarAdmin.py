@@ -27,7 +27,7 @@ from models.loginModel import autenticar_admin
 MAX_INTENTOS = 5
 
 
-def solicitar_password_admin(pagina: ft.Page, callback, id_usuario=None, al_bloquear=None):
+def solicitar_password_admin(pagina: ft.Page, callback, id_usuario=None, al_bloquear=None, fallos_previos=0, al_fallar=None):
     """
     Crea un diálogo modal que solicita la contraseña de un administrador.
 
@@ -39,12 +39,14 @@ def solicitar_password_admin(pagina: ft.Page, callback, id_usuario=None, al_bloq
             - False: Si el usuario canceló el diálogo o falló 5 veces seguidas.
         id_usuario: quien pide la clave (para la bitácora de intentos fallidos).
         al_bloquear (callable): se llama tras el 5.º fallo, antes del callback.
+        fallos_previos (int): claves falladas que la carcasa ya lleva contadas (sobreviven a cerrar el diálogo).
+        al_fallar (callable): recibe el total de fallos tras cada clave incorrecta.
 
     Retorna:
         ft.AlertDialog: Componente de diálogo listo para mostrarse.
     """
     dialogo_cerrado = False
-    fallos = 0
+    fallos = fallos_previos
 
     def cerrar_dialogo():
         """Cierra el diálogo y restaura el teclado anterior."""
@@ -70,6 +72,8 @@ def solicitar_password_admin(pagina: ft.Page, callback, id_usuario=None, al_bloq
             # Contraseña incorrecta: muestro error y dejo reintentar (hasta MAX_INTENTOS)
             nonlocal fallos
             fallos += 1
+            if al_fallar:
+                al_fallar(fallos)
             if fallos >= MAX_INTENTOS:
                 cerrar_dialogo()
                 try:  # la bitácora nunca debe impedir el cierre

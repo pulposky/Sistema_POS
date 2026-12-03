@@ -88,6 +88,7 @@ class Shell:
         self._clave_activa = None
         self._contadores = {}
         self._contar = contar_pedidos_por_entregar
+        self._claves_falladas = 0  # no se reinicia al cerrar el diálogo: solo al acertar o al vencer el bloqueo
         self._clave_bloqueada_hasta = None  # tras 5 claves de admin falladas: no se vuelve a pedir hasta esa hora
         self._sesion = 0  # cambia al entrar y al salir: corta el recuento periódico de la sesión anterior
         pagina.window.maximized = True
@@ -207,9 +208,12 @@ class Shell:
             aviso(self.pagina, f"Demasiados intentos; espera hasta {hasta:%H:%M}", "error")
             self._pintar()
             return
+        if hasta:  # el bloqueo ya venció
+            self._clave_bloqueada_hasta, self._claves_falladas = None, 0
 
         def respuesta(admin):
             if admin:
+                self._claves_falladas = 0
                 al_autorizar(admin)
             else:
                 self._pintar()  # el riel vuelve a marcar la sección actual
@@ -217,7 +221,11 @@ class Shell:
         def bloquear():
             self._clave_bloqueada_hasta = datetime.now() + timedelta(minutes=5)
 
-        self._mostrar(solicitar_password_admin(self.pagina, respuesta, (self.usuario or {}).get("id_usuario"), bloquear))
+        def fallar(total):
+            self._claves_falladas = total
+
+        self._mostrar(solicitar_password_admin(self.pagina, respuesta, (self.usuario or {}).get("id_usuario"), bloquear,
+                                               self._claves_falladas, fallar))
 
     def _mostrar(self, dialogo):
         self.pagina.overlay.append(dialogo)

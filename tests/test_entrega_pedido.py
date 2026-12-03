@@ -132,9 +132,18 @@ try:
 except ValueError as e:
     assert 'ya no está por entregar' in str(e)
 
+# Efectivo sin caja abierta: se rechaza antes de escribir (I3).
+bd = BD(pedido([linea(1, 'confirmado', 1, 1000)], metodo='efectivo'))
+try:
+    entregar(bd); raise SystemExit('debió rechazar')
+except ValueError as e:
+    assert 'Abre tu caja' in str(e)
+assert bd.venta is None and not bd.confirmada
+
 # Cliente que no existe en clientes: cliente genérico y el nombre en la nota; efectivo -> Efectivo.
 bd = BD(pedido([linea(1, 'confirmado', 1, 1000)], id_cliente=555, metodo='efectivo'), cliente_existe=False)
-entregar(bd)
+vm.conectar = lambda: bd
+vm.entregar_pedido(31, id_usuario=2, id_turno=4)
 assert bd.venta[4] == 1 and bd.venta[8] == 'Pedido web #31 - Ana Pérez' and bd.venta[2] == 'Efectivo'
 
 # --- Revisión final ---

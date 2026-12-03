@@ -93,10 +93,17 @@ tecla("F3")
 assert tecla("F6") and "Remisión #0007" in encabezado.value and isinstance(tabla.rows[0].cells[2].content, ft.Text)
 n = len(pag.overlay); tecla("F3"); assert len(pag.overlay) == n + 1 and "consultando" in avisos()[-1]
 assert tecla("F4") and encabezado.value == "Remisión nueva" and len(tabla.rows) == 1
-sec2 = vista.remision(Contexto(pag, dict(admin, rol="Facturador"), lambda *a, **k: None, None))
+# I5: anular pasa por exigir("anular_editar", motivo=True) y por anular_documento (con su bitácora)
+pedidas, anuladas = [], []
+sec2 = vista.remision(Contexto(pag, dict(admin, rol="Facturador"), lambda *a, **k: None, None,
+                               exigir=lambda permiso, al, **k: pedidas.append((permiso, al, k))))
+vista.anular_documento = lambda *a: anuladas.append(a)
 for k in ("F6", "F5"):
     sec2.al_teclado(type("T", (), dict(key=k))())
-assert "No tienes permisos" in avisos()[-1]
+assert [(p, k) for p, _, k in pedidas] == [("anular_editar", {"motivo": True})] and anuladas == []
+pedidas[0][1](None, "error de captura")
+assert anuladas[0][:2] == ("REMISION", 7) and anuladas[0][4] == "error de captura"
+assert "anulada" in avisos()[-1]
 
 # Controlador real: guardada pero el PDF revienta -> se devuelve igual, sin PDF
 rc.guardar_remision = lambda datos, productos: 12
