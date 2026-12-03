@@ -7,7 +7,7 @@
 --   * Tabla: apartados (reservas de la web) + índices
 --
 -- Forma de uso (sobre una base POS creada antes o en una BD existente):
---   mysql -u <usuario> -p sena_pdv < 000_integracion_web.sql
+--   mysql -u <usuario> -p pos_db < 000_integracion_web.sql
 --
 -- Es RE-EJECUTABLE (idempotente) y compatible con MySQL: NO usa
 -- `IF NOT EXISTS` en ALTER TABLE (MySQL no lo soporta), sino

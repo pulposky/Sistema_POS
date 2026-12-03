@@ -8,7 +8,7 @@
 -- Requiere que haya corrido antes la migración 000 (tabla apartados).
 --
 -- Forma de uso:
---   mysql -u <usuario> -p sena_pdv < 001_apartado_venta.sql
+--   mysql -u <usuario> -p pos_db < 001_apartado_venta.sql
 --
 -- Es RE-EJECUTABLE (idempotente) y compatible con MySQL (information_schema
 -- + PREPARE/EXECUTE; MySQL no admite IF NOT EXISTS en ALTER/CREATE INDEX).

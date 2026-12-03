@@ -13,6 +13,7 @@ a = Analysis(
         ('docs', 'docs'),
         ('models', 'models'),
         ('routers', 'routers'),
+        ('ui', 'ui'),
         ('utils', 'utils'),
         ('views', 'views'),
     ],
@@ -54,7 +55,7 @@ exe = EXE(
     a.zipfiles,
     a.datas,
     [],
-    name='SenaEmpresa',  # <--- Puedes cambiar aquí el nombre que tendrá el archivo .exe
+    name='POS',
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
@@ -67,5 +68,5 @@ exe = EXE(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
-    icon='assets/Logo_Sena.ico',  # <--- Tu icono personalizado
+    icon='assets/logo_generico.ico',
 )
