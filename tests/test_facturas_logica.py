@@ -5,6 +5,8 @@ import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'App'))
 from controllers import facturasController as fc
+fc.cajaModel.turno_abierto = lambda id_usuario: None  # sin tocar la base real
+fc.cajaModel.turno_de_venta = lambda id_venta: None
 
 lineas = [{"id": 1, "nombre": "A", "cantidad": 2, "precio": 5000, "subtotal": 10000}]
 
@@ -38,7 +40,7 @@ assert not fc.acciones_permitidas(web)["anular"]  # web bloqueado para todos los
 
 # --- anular_documento con permisos, motivo y bitácora ---
 llamadas, bitacora = [], []
-fc.borrar_factura = lambda n, devolver=None: llamadas.append(("v", n, devolver)) or True
+fc.borrar_factura = lambda n, devolver=None, id_turno_anula=None: llamadas.append(("v", n, devolver)) or True
 fc.anular_compra = lambda n: llamadas.append(("c", n)) or False
 fc.borrar_remision = lambda n: llamadas.append(("r", n)) or True
 fc.bitacoraModel.registrar = lambda *a, **k: bitacora.append((a, k))

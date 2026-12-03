@@ -39,7 +39,8 @@ from models.ventasModel import (
     entregar_pedido,
     resumen_pedido,
 )
-from models import bitacoraModel, ventasModel
+from models import bitacoraModel, cajaModel, ventasModel
+from controllers import cajaController
 from utils.permisos import tope_descuento
 from utils.generarFactura import generar_factura_pdf, imprimir_factura_datos
 
@@ -129,7 +130,10 @@ def entregar_pedido_web(id_pedido, usuario, lineas_vistas=None):
     Raises:
         ValueError: con el mensaje para el cajero si ya no se puede entregar.
     """
-    resultado = entregar_pedido(id_pedido, usuario.get("id_usuario", 1), lineas_vistas)
+    # Sin turno abierto se entrega igual (id_turno NULL): la apertura obligatoria es de Vender
+    turno = cajaModel.turno_abierto(usuario.get("id_usuario", 1))
+    resultado = entregar_pedido(id_pedido, usuario.get("id_usuario", 1), lineas_vistas,
+                                id_turno=turno["id_turno"] if turno else None)
     pedido, resumen = resultado["pedido"], resultado["resumen"]
 
     # La venta ya está guardada: nada de aquí en adelante puede lanzar
@@ -609,6 +613,10 @@ def confirmar_factura(pago, productos, cliente, usuario):
     # Calculo el total final de la venta
     total_valor = calcular_total(productos)
 
+    # Sin turno abierto id_turno queda NULL: la UI bloquea el cobro con cajaController.puede_cobrar
+    turno = cajaModel.turno_abierto(usuario.get("id_usuario", 1))
+    pago_efectivo, pago_transferencia = cajaController.pagos(pago, total_valor)
+
     # Diccionario con los datos principales
     # que se guardarán en la factura
     factura_datos = {
@@ -621,6 +629,9 @@ def confirmar_factura(pago, productos, cliente, usuario):
         "dinero_recibido": pago["dinero_recibido"],
         "cambio": pago["cambio"],
         "notas": pago.get("notas", ""),
+        "id_turno": turno["id_turno"] if turno else None,
+        "pago_efectivo": pago_efectivo,
+        "pago_transferencia": pago_transferencia,
     }
 
     # Guardo la factura (cabecera + detalles) en la base de datos
@@ -877,7 +888,7 @@ def borrar_factura(id_venta, devolver=None, id_turno_anula=None):
     Args:
         id_venta (int): ID de la factura a anular.
         devolver (list[int] | None): ids de producto cuya línea vuelve al stock.
-        id_turno_anula (int | None): turno de caja que anula (lo pasa la Tarea 8).
+        id_turno_anula (int | None): turno de caja que anula (lo pasa anular_documento).
 
     Returns:
         bool: True si se anuló correctamente, False si hubo error.

@@ -669,10 +669,13 @@ def guardar_factura(factura_datos, detalles):
                 id_usuario,
                 dinero_recibido,
                 cambio,
-                notas
+                notas,
+                id_turno,
+                pago_efectivo,
+                pago_transferencia
             )
 
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         """
 
         # Ejecuta el INSERT con los datos de la venta
@@ -686,6 +689,9 @@ def guardar_factura(factura_datos, detalles):
             factura_datos.get('dinero_recibido', 0),
             factura_datos.get('cambio', 0),
             factura_datos.get('notas', ''),
+            factura_datos.get('id_turno'),
+            factura_datos.get('pago_efectivo'),
+            factura_datos.get('pago_transferencia'),
         ))
 
         # Obtiene el ID auto-generado de la venta recién insertada
@@ -1074,7 +1080,7 @@ def contar_pedidos_por_entregar():
         return None
 
 
-def entregar_pedido(id_pedido, id_usuario, lineas_vistas=None):
+def entregar_pedido(id_pedido, id_usuario, lineas_vistas=None, id_turno=None):
     """
     Entrega un pedido web completo en una sola transacción: bloquea el pedido
     y sus líneas, recalcula desde la base, crea la venta (sin descontar stock)
@@ -1082,6 +1088,8 @@ def entregar_pedido(id_pedido, id_usuario, lineas_vistas=None):
 
     lineas_vistas: id_apartado de las líneas confirmadas que vio el cajero; si
     la tienda las cambió mientras tanto, se rechaza para que lo revise.
+    id_turno: turno de caja de quien entrega (None si no tiene). Si el pedido es en efectivo
+    (contra entrega), pago_efectivo = total y suma al esperado de ese turno.
 
     Retorna {'id_venta', 'resumen', 'pedido', 'id_cliente'}.
     Lanza ValueError con un mensaje para el cajero si ya no se puede entregar.
@@ -1124,11 +1132,12 @@ def entregar_pedido(id_pedido, id_usuario, lineas_vistas=None):
         metodo = _METODO_PAGO_POS.get(str(pedido.get('metodo_pago') or '').lower(), 'Transferencia')
         cursor.execute("""
             INSERT INTO venta (fecha, total, metodo_pago, estado, id_cliente, id_usuario,
-                               dinero_recibido, cambio, notas, id_apartado)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                               dinero_recibido, cambio, notas, id_apartado, id_turno, pago_efectivo)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         """, (
             datetime.now().strftime("%Y-%m-%d %H:%M:%S"), resumen['total'], metodo, "ACTIVA",
             id_cliente, id_usuario, resumen['total'], 0, nota, resumen['lineas'][0]['id_apartado'],
+            id_turno, resumen['total'] if metodo == 'Efectivo' else None,
         ))
         id_venta = cursor.lastrowid
 

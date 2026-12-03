@@ -9,6 +9,7 @@ from models import configModel
 configModel._cache = dict(configModel.DEFECTOS)  # sin tocar la base real
 import utils.generarFactura as gf
 from controllers import ventasController as vc
+vc.cajaModel.turno_abierto = lambda id_usuario: None  # sin tocar la base real
 
 def test_notas_como_texto():
     assert vc.notas_como_texto('{"SenaEmpresa":"a","Campesena":"b"}') == "SenaEmpresa: a\nCampesena: b"

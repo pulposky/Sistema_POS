@@ -109,9 +109,11 @@ bd = BD(pedido([linea(1, 'confirmado', 20, 1400, 'Caja x10', 10), linea(2, 'conf
 res = entregar(bd)
 assert res['id_venta'] == 99 and bd.confirmada
 assert sum('FOR UPDATE' in s for s in bd.sqls) == 2
-fecha, total, metodo, estado, id_cliente, id_usuario, recibido, cambio, nota, id_apartado = bd.venta
+fecha, total, metodo, estado, id_cliente, id_usuario, recibido, cambio, nota, id_apartado, id_turno, pago_efectivo = bd.venta
 assert total == 36500 and metodo == 'Nequi' and recibido == 36500 and cambio == 0
 assert id_cliente == 7 and id_usuario == 2 and id_apartado == 1 and nota == 'Pedido web #31'
+# Nequi: no suma a la caja
+assert id_turno is None and pago_efectivo is None
 assert [(d[2], d[3]) for d in bd.detalles] == [(20, 1400), (3, 2000)]
 assert all(l['estado'] == 'entregado' for l in bd.pedido['lineas'])
 
@@ -151,10 +153,11 @@ assert vm.entregar_pedido(31, id_usuario=2, lineas_vistas=[1])['id_venta'] == 99
 
 from controllers import ventasController as vc
 # Si el PDF falla (devuelve None), se avisa que no se imprimió; la venta ya está guardada.
-vc.entregar_pedido = lambda id_pedido, id_usuario, lineas_vistas=None: {
+vc.entregar_pedido = lambda id_pedido, id_usuario, lineas_vistas=None, id_turno=None: {
     'id_venta': 5, 'id_cliente': 1, 'pedido': {'nombre_cliente': 'Ana', 'metodo_pago': 'nequi'},
     'resumen': {'lineas': [], 'total': 0, 'envio': 0, 'descuento': 0}}
 vc.imprimir_factura_datos = lambda **k: False
+vc.cajaModel.turno_abierto = lambda id_usuario: None  # sin turno: se entrega igual
 vc.generar_factura_pdf = lambda **k: None
 r = vc.entregar_pedido_web(31, {'id_usuario': 1})
 assert r['impreso'] is False and r['ruta_pdf'] is None
@@ -166,7 +169,7 @@ r = vc.entregar_pedido_web(31, {'id_usuario': 1})
 assert r['impreso'] is True and r['ruta_pdf'] is None
 
 # Tras guardar la venta nada puede lanzar: si falla leer el cliente, igual devuelve el id.
-vc.entregar_pedido = lambda id_pedido, id_usuario, lineas_vistas=None: {
+vc.entregar_pedido = lambda id_pedido, id_usuario, lineas_vistas=None, id_turno=None: {
     'id_venta': 5, 'id_cliente': 7, 'pedido': {'nombre_cliente': 'Ana', 'metodo_pago': 'nequi'},
     'resumen': {'lineas': [], 'total': 0, 'envio': 0, 'descuento': 0}}
 
@@ -179,7 +182,7 @@ vc.obtener_cliente_por_id = sin_base
 r = vc.entregar_pedido_web(31, {'id_usuario': 1})
 assert r['id_venta'] == 5 and r['impreso'] is True
 # Y si lo que falla es armar el ticket (resumen incompleto), tampoco lanza.
-vc.entregar_pedido = lambda id_pedido, id_usuario, lineas_vistas=None: {
+vc.entregar_pedido = lambda id_pedido, id_usuario, lineas_vistas=None, id_turno=None: {
     'id_venta': 6, 'id_cliente': 1, 'pedido': {}, 'resumen': {'lineas': [{}], 'total': 0}}
 r = vc.entregar_pedido_web(31, {'id_usuario': 1})
 assert r['id_venta'] == 6 and r['impreso'] is False
@@ -190,4 +193,26 @@ assert vc.ajustes_venta_web({'total': 36500, 'pedido_envio': 6000, 'pedido_descu
 assert vc.ajustes_venta_web({'total': 1000, 'pedido_envio': 6000, 'pedido_descuento': 500}, 1000) == (0, 0)
 assert vc.ajustes_venta_web({'total': 2500, 'pedido_envio': 6000, 'pedido_descuento': 3500}, 2000) == (500, 0)
 assert vc.ajustes_venta_web({'total': 1500, 'pedido_envio': None, 'pedido_descuento': None}, 2000) == (0, 500)
-print('OK: 17 casos')
+
+# Pedido en efectivo (contra entrega): pago_efectivo = total y el turno de quien entrega.
+bd = BD(pedido([linea(1, 'confirmado', 2, 1000)], envio=500, metodo='efectivo'))
+vm.conectar = lambda: bd
+vm.entregar_pedido(31, id_usuario=2, id_turno=8)
+assert bd.venta[1] == 2500 and bd.venta[10] == 8 and bd.venta[11] == 2500, 'test_pedido_efectivo_suma_caja'
+
+# Pedido Nequi: el turno queda, pero no suma efectivo.
+bd = BD(pedido([linea(1, 'confirmado', 2, 1000)], metodo='nequi'))
+vm.conectar = lambda: bd
+vm.entregar_pedido(31, id_usuario=2, id_turno=8)
+assert bd.venta[10] == 8 and bd.venta[11] is None, 'test_pedido_nequi_no_suma'
+
+# El controlador pasa el turno abierto de quien entrega; sin turno entrega igual con NULL.
+recibido = []
+vc.entregar_pedido = lambda id_pedido, id_usuario, lineas_vistas=None, id_turno=None: recibido.append(id_turno) or {
+    'id_venta': 5, 'id_cliente': 1, 'pedido': {}, 'resumen': {'lineas': [], 'total': 0, 'envio': 0, 'descuento': 0}}
+vc.cajaModel.turno_abierto = lambda id_usuario: {'id_turno': 8}
+vc.entregar_pedido_web(31, {'id_usuario': 2})
+vc.cajaModel.turno_abierto = lambda id_usuario: None
+vc.entregar_pedido_web(31, {'id_usuario': 2})
+assert recibido == [8, None]
+print('OK: 20 casos')

@@ -13,7 +13,9 @@ class CursorFalso:
 
     def execute(self, sql, params=()):
         self.bd.sqls.append(sql)
-        if 'INSERT INTO detalle_venta' in sql:
+        if 'INSERT INTO venta' in sql:
+            self.bd.sql_venta, self.bd.venta = sql, params
+        elif 'INSERT INTO detalle_venta' in sql:
             self.bd.detalles.append(params)
         elif sql.lstrip().startswith('UPDATE producto SET stock'):
             cant, idp = params[:2]
@@ -108,4 +110,26 @@ class BDConRollback(BDFalsa):
 bd = BDConRollback({1: 2, 2: 1})
 assert correr(bd, {}, [dict(linea(1, 5), sin_stock_autorizado=True), linea(2, 3)]) is None
 assert not bd.confirmada and bd.stock == {1: 2, 2: 1}
-print('OK: 12 casos')
+
+# test_guarda_turno_y_pagos: el INSERT de venta lleva id_turno, pago_efectivo y pago_transferencia.
+bd = BDFalsa({1: 10})
+correr(bd, {'id_turno': 4, 'pago_efectivo': 30000, 'pago_transferencia': 20000}, [linea(1, 1)])
+assert all(c in bd.sql_venta for c in ('id_turno', 'pago_efectivo', 'pago_transferencia'))
+assert bd.venta[-3:] == (4, 30000, 20000)
+# Sin esos datos (ventas viejas o sin turno) van NULL.
+bd = BDFalsa({1: 10})
+correr(bd, {}, [linea(1, 1)])
+assert bd.venta[-3:] == (None, None, None)
+
+# confirmar_factura arma el turno abierto y los pagos con cajaController.pagos (el cambio sale del efectivo).
+vistos = []
+vc.guardar_factura = lambda datos, productos: vistos.append(datos) or None
+vc.cajaModel.turno_abierto = lambda id_usuario: {'id_turno': 4}
+pago = {'metodo_pago': 'Mixto', 'dinero_recibido': 60000, 'cambio': 10000, 'efectivo': 40000, 'transferencia': 20000}
+vc.confirmar_factura(pago, [{'subtotal': 50000}], None, {'id_usuario': 2})
+assert (vistos[0]['id_turno'], vistos[0]['pago_efectivo'], vistos[0]['pago_transferencia']) == (4, 30000, 20000)
+# Sin turno abierto no lanza: id_turno NULL.
+vc.cajaModel.turno_abierto = lambda id_usuario: None
+vc.confirmar_factura(dict(pago, metodo_pago='Tarjeta', efectivo=0, transferencia=50000, cambio=0), [{'subtotal': 50000}], None, {'id_usuario': 2})
+assert (vistos[1]['id_turno'], vistos[1]['pago_efectivo'], vistos[1]['pago_transferencia']) == (None, 0, 50000)
+print('OK: 16 casos')

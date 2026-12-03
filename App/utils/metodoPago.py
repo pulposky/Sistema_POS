@@ -36,8 +36,8 @@ def metodo_pago_view(pagina: ft.Page, total, callback, exigir=None):
         total (float): Monto total de la venta a pagar.
         callback (callable): Función que recibe un diccionario con la
             información del pago al confirmar. El diccionario contiene:
-            - metodo_pago (str): "Transferencia", "Nequi", "Efectivo", "Mixto" o "Credito".
-              Nequi se cobra como Transferencia (el total completo en `transferencia`).
+            - metodo_pago (str): "Transferencia", "Nequi", "Tarjeta", "Efectivo", "Mixto" o "Credito".
+              Nequi y Tarjeta se cobran como Transferencia (el total completo en `transferencia`).
             - dinero_recibido (float): Suma de efectivo + transferencia.
             - efectivo (float): Monto en efectivo.
             - transferencia (float): Monto por transferencia.
@@ -181,7 +181,7 @@ def metodo_pago_view(pagina: ft.Page, total, callback, exigir=None):
             fila_efectivo.visible    = True
             campo_transferencia.value = "0"
 
-        elif metodo_actual in ("Transferencia", "Nequi"):
+        elif metodo_actual in ("Transferencia", "Nequi", "Tarjeta"):
             # Transferencia o Nequi puras: el monto es el total automáticamente
             texto_transferencia.visible = True
             # En transferencias se registra el banco o comprobante.
@@ -234,8 +234,8 @@ def metodo_pago_view(pagina: ft.Page, total, callback, exigir=None):
                 entregar()
             return
 
-        # 2. Transferencia o Nequi puras: el total se paga completo por transferencia
-        if metodo_actual in ("Transferencia", "Nequi"):
+        # 2. Transferencia, Nequi o Tarjeta puras: el total se paga completo por transferencia
+        if metodo_actual in ("Transferencia", "Nequi", "Tarjeta"):
             cerrar_dialogo()
             try:
                 callback({
@@ -341,6 +341,7 @@ def metodo_pago_view(pagina: ft.Page, total, callback, exigir=None):
                             [
                                 ft.Radio(value="Transferencia", label="🏦 Transferencia"),
                                 ft.Radio(value="Nequi",         label="📱 Nequi"),
+                                ft.Radio(value="Tarjeta",       label="💳 Tarjeta"),
                                 ft.Radio(value="Efectivo",      label="💵 Efectivo"),
                                 ft.Radio(value="Mixto",         label="💵🏦 Mixto"),
                                 ft.Radio(value="Credito",       label="📄 Crédito"),

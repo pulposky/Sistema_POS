@@ -21,7 +21,7 @@ from controllers.ventasController import ajustes_venta_web, borrar_factura
 from controllers.comprasController import anular_compra
 from controllers.remisionController import borrar_remision
 from datetime import datetime
-from models import bitacoraModel
+from models import bitacoraModel, cajaModel
 from utils.permisos import tiene
 
 # Controlador para consultas de documentos.
@@ -188,7 +188,12 @@ def anular_documento(tipo, numero, usuario, autoriza, motivo, devolver=None):
     if len("".join((motivo or "").split())) < 5:
         raise ValueError("El motivo debe tener al menos 5 letras.")
     if tipo == "VENTA":
-        ok = borrar_factura(numero, devolver)
+        # La plata de una venta de un turno cerrado se resta en la caja abierta de quien anula
+        turno = cajaModel.turno_abierto(usuario.get("id_usuario"))
+        de_la_venta = cajaModel.turno_de_venta(numero)
+        if not turno and de_la_venta and de_la_venta["estado"] == "CERRADO":
+            raise ValueError("Abre tu caja para anular ventas de turnos cerrados")
+        ok = borrar_factura(numero, devolver, turno["id_turno"] if turno else None)
     else:
         ok = {"COMPRA": anular_compra, "REMISION": borrar_remision}[tipo](numero)
     if not ok:
