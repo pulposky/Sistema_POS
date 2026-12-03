@@ -21,7 +21,7 @@ Regla de oro: **una pantalla casi nunca habla directo con la base**. Pasa por el
 
 ## La ventana (`ui/`)
 
-- `shell.py`: la carcasa. Muestra el login y, al entrar, el menú lateral con las secciones. Construye cada sección una sola vez y la guarda, para que una venta a medias no se pierda al cambiar de sección. También maneja **todo el teclado**: Esc cierra el diálogo abierto, Ctrl+1…7 cambia de sección y el resto de las teclas va a la pantalla activa. Pone el candado de admin y el contador de pedidos web.
+- `shell.py`: la carcasa. Muestra el login y, al entrar, el menú lateral con las secciones. Construye cada sección una sola vez y la guarda, para que una venta a medias no se pierda al cambiar de sección. También maneja **todo el teclado**: Esc cierra el diálogo abierto, Ctrl+1…9 cambia de sección y el resto de las teclas va a la pantalla activa. Pone el candado de admin y el contador de pedidos web.
 - `componentes.py`: piezas comunes: `aviso` (mensajes abajo), `boton_accion` (botón con su atajo), `confirmar`, `aviso_pdf` y `celda_editable` (la celda de cantidad que se aplica con Enter).
 - `tema.py`: colores. Verde = cobrar, rojo = borrar/anular, ámbar = pendiente.
 
@@ -29,14 +29,16 @@ Regla de oro: **una pantalla casi nunca habla directo con la base**. Pasa por el
 
 | Sección | Archivo | Lógica que usa |
 |---|---|---|
-| Vender | `vender.py` | `ventasController`, `esperaController` |
+| Vender | `vender.py` | `ventasController`, `esperaController`, `cotizacionesController` |
+| Cotizaciones | `cotizaciones.py` | `cotizacionesController`, `utils/pdfCotizacion.py` |
+| Caja (turnos y cierres) | `caja.py` | `cajaController`, `utils/cajaDialogos.py` |
 | Pedidos web | `pedidosWeb.py` | `ventasController.entregar_pedido_web` |
 | Facturas (consultar, editar, anular, reimprimir) | `facturas.py` | `facturasController`, `actualizarDocumentosController`, `actualizarDocumentosModel` |
 | Inventario | `inventario.py` | `inventarioModel`, `utils/InformeExcel.py` |
 | Compras | `comprar.py` | `comprasController` |
 | Remisiones | `remision.py` | `remisionController` |
 | Entradas (admin) | `entradas.py` | `entradasController` |
-| Admin | `adminPanel.py` | `adminController` |
+| Admin (usuarios, permisos, bitácora, datos del negocio) | `adminPanel.py` | `adminController`, `permisosModel`, `bitacoraModel`, `configModel` |
 
 **Documentos en espera** (`controllers/esperaController.py`): con F4 se aparta la venta, compra o remisión actual y se empieza una nueva. Viven en memoria: si cierras sesión con alguno abierto, el POS te avisa antes.
 
@@ -44,11 +46,40 @@ Regla de oro: **una pantalla casi nunca habla directo con la base**. Pasa por el
 
 Son las partes que hay que tocar con más cuidado:
 
-1. **Una venta.** `vender.py` → `ventasController.confirmar_factura` → `ventasModel.guardar_factura`. Guarda la venta y descuenta el stock en una sola transacción; si no alcanza el stock, no se guarda nada. Después imprime el ticket o, si no hay impresora, ofrece el PDF. Una venta guardada **siempre** se cierra, aunque falle la impresión, para que no se pueda cobrar dos veces.
-2. **Una compra.** `comprasModel.guardar_compra`: guarda la compra y **sube** el stock.
+1. **Una venta.** `vender.py` → `ventasController.confirmar_factura` → `ventasModel.guardar_factura`. Guarda la venta, la liga al turno de caja abierto y descuenta el stock en una sola transacción. Sin caja abierta no se cobra. Si no alcanza el stock, no se guarda nada, salvo que el usuario tenga el permiso `vender_sin_stock` (o un admin ponga su clave) y escriba el motivo. Un descuento mayor al tope del usuario también pide la clave de un admin. Pagar a crédito pide el permiso `credito`. Después imprime el ticket o, si no hay impresora, ofrece el PDF. Una venta guardada **siempre** se cierra, aunque falle la impresión, para que no se pueda cobrar dos veces.
+2. **Una compra.** `comprasModel.guardar_compra`: guarda la compra y **sube** el stock. Una compra a crédito **no** pide el permiso `credito`: ese permiso es solo de la venta.
 3. **Una remisión.** `remisionesModel.guardar_remision`: descuenta stock sin revisar si alcanza, así que el stock puede quedar negativo (igual que antes).
 4. **Un pedido web.** `ventasController.entregar_pedido_web` → `ventasModel.entregar_pedido`. El pedido ya lo cobró la tienda y la tienda ya descontó el stock: el POS solo lo marca entregado y crea la venta con envío y cupón. **No vuelve a descontar stock.**
-5. **Anular.** `borrar_factura`, `anular_compra`, `borrar_remision`: marcan el documento como ANULADA y **no devuelven el stock**. Las ventas de pedidos web no se pueden anular ni editar desde el POS.
+5. **Anular.** `facturasController.anular_documento` pide el permiso `anular_editar` (o la clave de un admin) y un motivo de 5 letras o más. Al anular una **venta** se elige qué pasa con el stock: devolver todo, no devolver nada o elegir por producto. Compras y remisiones se marcan ANULADAS y **no devuelven el stock**. La plata de la venta anulada se resta de la caja **abierta de quien anula**; una venta vieja sin turno (anterior a la caja) no resta de ninguna caja. Las ventas de pedidos web no se pueden anular ni editar desde el POS.
+6. **Caja por turno.** `cajaController` + `cajaModel`. Cada cajero abre su turno con una base en efectivo. Al cerrar escribe el efectivo contado **a ciegas**: la diferencia se muestra después. Un turno de un día anterior obliga a cerrarlo antes de cobrar. Un admin puede forzar el cierre (sin conteo) y quien tiene `ver_cierres` ve todos los turnos. Un pedido web en efectivo suma al turno de quien lo entrega.
+
+## Seguridad y permisos
+
+- **Permisos por usuario** (`utils/permisos.py`, tabla `pos_permisos`). El admin tiene todos. El facturador solo `vender` y los que el admin le marque en Admin: vender sin stock, editar productos, remisiones, anular y editar, descuentos (con tope en %), entradas y compras, ver cierres, crédito, reimprimir y pedidos web. Sin el permiso, la acción pide la clave de un admin (`contexto.exigir`).
+- **Bitácora** (`bitacoraModel`, tabla `pos_bitacora`): queda quién hizo qué (anular, descuentos, venta sin stock, crédito, reimprimir, clave de admin usada...). Se ve y se exporta a Excel en Admin.
+- **Bloqueo de login** (`loginModel`, tabla `pos_bloqueo_login`): 5 claves malas seguidas bloquean al usuario 15 minutos.
+- **Datos del negocio** (Admin, `configModel`, tabla `pos_config`): nombre, NIT, dirección, teléfono y logo salen en el ticket y los PDF (`utils/marca.py`). Sin logo se usa `assets/logo_generico.png`.
+
+## Búsqueda y cotizaciones
+
+- **F3** abre la búsqueda de productos (`utils/buscarProducto.py`); en ella F4 edita el producto marcado (pide `editar_productos`).
+- **Cotizaciones**: **F12** en Vender guarda la venta actual como cotización (con o sin cliente) y genera su PDF. El interruptor **"Cotizando"** deja armar la lista sin pedir autorización de stock. La sección Cotizaciones lista, reimprime el PDF, **convierte en venta** (la carga en Vender) y anula (pide `anular_editar`). Vigencia: 15 días por defecto.
+
+## Tablas del POS (`pos_*`)
+
+Las crea la migración `002_pos_seguridad_caja.sql`. Son solo del POS; el Marketplace no las usa.
+
+| Tabla | Guarda |
+|---|---|
+| `pos_migraciones` | Qué migraciones ya se aplicaron |
+| `pos_config` | Datos del negocio y ajustes |
+| `pos_permisos` | Permisos (y tope de descuento) por usuario |
+| `pos_bitacora` | La bitácora |
+| `pos_bloqueo_login` | Intentos fallidos y bloqueos |
+| `pos_turno_caja` | Turnos de caja y su cierre |
+| `pos_cotizacion`, `pos_detalle_cotizacion` | Cotizaciones y sus líneas |
+
+**Migraciones automáticas:** al iniciar, `main.py` llama a `database/migrar.py`, que aplica en orden los `.sql` de `database/migrations/` que falten (se reconocen por nombre en `pos_migraciones`). Si una falla, la app avisa y no abre. Para crear cajeros de prueba: `.\.venv\Scripts\python.exe App\database\crear_cajeros_prueba.py <clave>` (crea `cajero1` a `cajero4`, rol Facturador, y salta los que ya existen).
 
 ## Cómo se conecta con tu Marketplace
 

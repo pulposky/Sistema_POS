@@ -107,7 +107,11 @@ inventario y los clientes se mantienen **sincronizados** entre el mostrador y la
 
 ### 👤 Usuarios y seguridad
 - Creación de usuarios con asignación de rol.
-- **Login con contraseña cifrada (bcrypt)** y control granular por rol.
+- **Login con contraseña cifrada (bcrypt)**; 5 claves malas seguidas bloquean al usuario 15 minutos.
+- **Permisos por usuario:** el administrador marca en Admin qué puede hacer cada facturador (vender sin stock, descuentos con tope, anular y editar, crédito, ver cierres...). Lo demás pide la clave de un administrador.
+- **Bitácora** de las acciones delicadas, con exportación a Excel (Admin).
+- **Caja por turno:** cada cajero abre y cierra su caja; el cierre es a ciegas (cuenta el efectivo y después ve la diferencia).
+- **Cotizaciones** con PDF (F12 en Vender), que luego se convierten en venta.
 - **Acceso asistido para Aprendices:** los botones reservados al administrador
   (Entradas y Admin) solicitan la **contraseña de un
   administrador** antes de permitir el acceso.
@@ -127,6 +131,7 @@ inventario y los clientes se mantienen **sincronizados** entre el mostrador y la
 - **💾 Respaldo de la base de datos:** genera un archivo `.sql` con
   `mysqldump` (busca automáticamente la versión compatible con tu MySQL:
   Laragon, XAMPP o la indicada en la variable `MYSQLDUMP_PATH`).
+- **🏪 Negocio, 🔐 Permisos y 🧾 Bitácora:** nombre, NIT, logo, permisos por facturador y el registro de acciones.
 - Se sale con **"Salir"** del menú lateral, que vuelve al inicio de sesión.
 
 ---
@@ -181,7 +186,7 @@ Cliente reserva en la Web  →  Apartado (pendiente/confirmado)
 | Rol | Acceso |
 | :--- | :--- |
 | **Admin / Administrador** | Acceso total: vender, facturas (incluida la edición), pedidos web, inventario, compras, remisiones, entradas y la sección Admin (indicadores, usuarios, productos y respaldo). |
-| **Facturador** | Vender, pedidos web, facturas, inventario, compras y remisiones. Entradas y Admin (menú con candado) y la edición de facturas piden la **contraseña de un administrador**. |
+| **Facturador** | Solo vender, más lo que el administrador le active en Admin > Permisos. Lo que no tenga (Entradas, Admin, anular o editar facturas, vender sin stock, descuentos sobre su tope, crédito...) pide la **contraseña de un administrador**. |
 
 > 🔐 La contraseña se valida con **bcrypt** contra la de cualquier usuario administrador
 > registrado, y se solicita **cada vez** que el Facturador intenta abrir una función restringida.
@@ -196,7 +201,7 @@ Pensado para operar sin soltar el teclado, como en una caja de supermercado.
 
 | Tecla | Acción |
 | :---: | :--- |
-| `Ctrl+1` … `Ctrl+7` | Ir a la sección 1 a 7 del menú lateral |
+| `Ctrl+1` … `Ctrl+9` | Ir a la sección 1 a 9 del menú lateral |
 | `Esc` | Cierra el diálogo abierto |
 
 ### Vender
@@ -205,7 +210,7 @@ Pensado para operar sin soltar el teclado, como en una caja de supermercado.
 | :---: | :--- |
 | `F1` | Buscar cliente |
 | `F2` | Cobrar |
-| `F3` | Buscar producto |
+| `F3` | Buscar producto (en la búsqueda, `F4` edita el producto) |
 | `F4` | Venta en espera |
 | `F5` | Borrar venta |
 | `F6` / `F7` | Ir a Facturas |
@@ -296,7 +301,7 @@ cd Sistema_POS
 
 1. Inicia tu servidor MySQL (Laragon o XAMPP).
 2. Abre phpMyAdmin en tu navegador (`http://localhost/phpmyadmin`).
-3. Importa el archivo `App/database/database.sql` (pestaña **Importar**). Este archivo crea:
+3. Importa el archivo `App/database/database.sql` (pestaña **Importar**). Las tablas `pos_*` se crean solas: al iniciar, la app aplica las migraciones de `App/database/migrations/` que falten. Este archivo crea:
    - La base de datos `pos_db`.
    - Todas las tablas con sus llaves primarias y foráneas.
    - Un usuario administrador inicial (`admin` / `admin123`) y el cliente general.
