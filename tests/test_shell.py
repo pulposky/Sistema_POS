@@ -95,12 +95,12 @@ pagina.on_keyboard_event(tecla("Escape"))
 assert dialogo.open is False
 assert teclas == ["F2"]
 
-# Ctrl+1 salta al primer ítem visible
+# Ctrl+4 salta al cuarto ítem visible (Pedidos web)
 otros = []
 shell.registrar("pedidos_web", lambda ctx: Seccion(ft.Text("web"), al_mostrar=lambda: otros.append("web")))
 pagina.on_keyboard_event(tecla("4", ctrl=True))
 assert otros == ["web"]
-# Ctrl+3 sobre la sección ya activa no hace nada (ni vuelve a llamar al_mostrar)
+# Ctrl+4 sobre la sección ya activa no hace nada (ni vuelve a llamar al_mostrar)
 pagina.on_keyboard_event(tecla("4", ctrl=True))
 assert otros == ["web"]
 # El menú: Cotizaciones y Caja van justo después de Vender, y Ctrl+1..9 llega a los nueve primeros

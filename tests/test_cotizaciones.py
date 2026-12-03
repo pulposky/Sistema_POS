@@ -74,8 +74,15 @@ def test_vigencia_15_dias():
     assert lineas[0]["presentacion"] == "Caja x10" and lineas[0]["factor"] == 10 and lineas[0]["descuento"] == 10
     configModel._cache["dias_vigencia_cotizacion"] = "30"
     cc.guardar([linea], None, admin)
-    assert guardado[1][0]["vigente_hasta"] == date.today() + timedelta(days=30) and guardado[1][0]["id_cliente"] == 1
+    assert guardado[1][0]["vigente_hasta"] == date.today() + timedelta(days=30) and guardado[1][0]["id_cliente"] == 0  # consumidor final
     configModel._cache["dias_vigencia_cotizacion"] = "15"
+    # Si la bitácora lanza después del commit, igual devuelve el número (no se guardaría dos veces)
+    bitacoraModel.registrar = lambda *a, **k: 1 / 0
+    import contextlib
+    import io
+    with contextlib.redirect_stdout(io.StringIO()):
+        assert cc.guardar([dict(linea)], None, cajero) == 9
+    bitacoraModel.registrar = lambda *a, **k: bitacora.append((a, k))
     # El descuento sobre el tope del cajero queda en la bitácora; el del admin no
     bitacora.clear()
     cc.guardar([dict(linea, id_autoriza_descuento=1)], None, cajero)
@@ -113,6 +120,10 @@ def test_a_carrito_conserva_precios_y_descuento_autorizado():
     vc.obtener_presentaciones = lambda i: [{"nombre": "Caja x10", "factor": 10}]
     r = cc.a_carrito(3)
     assert r["omitidas"] == ["Borrado", "Inactivo"] and not r["vencida"] and r["cliente"]["nombre"] == "Ana"
+    assert r["id_cotizacion"] == 3
+    cotizacionesModel.obtener = lambda i: dict(_cotizacion(), id_cliente=0, cliente=None)  # consumidor final
+    assert cc.a_carrito(3)["cliente"] is None
+    cotizacionesModel.obtener = lambda i: _cotizacion()
     p, = r["productos"]
     assert p["precio"] == 5000 and p["factor"] == 10 and p["unidad"] == "Caja x10" and p["precio_unidad"] == 500
     assert p["descuento"] == 10 and p["descuento_autorizado"] == 10 and p["origen_cotizacion"] == 3
@@ -189,6 +200,8 @@ def test_pdf_se_genera():
     cotizacionesModel.obtener = lambda i: _cotizacion()
     ruta = pdf.generar(3)
     assert pedidas == ["cotizaciones"] and os.path.isfile(ruta) and os.path.getsize(ruta) > 0
+    cotizacionesModel.obtener = lambda i: dict(_cotizacion(), id_cliente=0, cliente=None)
+    assert os.path.getsize(pdf.generar(3)) > 0  # sin cliente: "Consumidor final"
 
 
 def test_carpeta_cotizaciones():
@@ -196,6 +209,81 @@ def test_carpeta_cotizaciones():
     importlib.reload(gf)
     os.makedirs = lambda *a, **k: None  # sin crear carpetas reales
     assert os.path.basename(gf._carpeta_facturas("cotizaciones")) == "cotizaciones"
+
+
+# ---------- Vender con una página falsa ----------
+def _vender():
+    from types import SimpleNamespace
+    import flet as ft
+    import views.vender as v
+    from ui.shell import Contexto
+    exigidas, avisos, pagos = [], [], []
+    pagina = SimpleNamespace(overlay=[], update=lambda: None, run_task=lambda f, *a: None)
+    v.revisar_caja = lambda c: True
+    v.aviso = lambda p, texto, tipo="info", **k: avisos.append(texto)
+    v.metodo_pago_view = lambda *a, **k: pagos.append(1) or ft.AlertDialog()
+    ctx = Contexto(pagina, cajero, lambda *a, **k: None, lambda cb: None,
+                   exigir=lambda perm, cb, **k: exigidas.append((perm, cb, k)))
+    seccion = v.vender(ctx)
+
+    def f2():
+        seccion.al_teclado(SimpleNamespace(key="F2", ctrl=False, alt=False, shift=False, meta=False))
+
+    def interruptor(control):
+        if isinstance(control, ft.Switch):
+            return control
+        for hijo in getattr(control, "controls", None) or [getattr(control, "content", None)]:
+            if hijo is not None and (hallado := interruptor(hijo)):
+                return hallado
+
+    return seccion, pagina, exigidas, avisos, pagos, f2, interruptor(seccion.contenido)
+
+
+def _datos(id_cotizacion):
+    producto = {"id": 1, "id_producto": 1, "nombre": "X", "cantidad": 5, "factor": 1, "precio": 10, "subtotal": 50,
+                "stock": 0, "unidad": "UND", "presentaciones": [], "descuento": 0, "origen_cotizacion": id_cotizacion}
+    return {"id_cotizacion": id_cotizacion, "productos": [producto], "cliente": None, "omitidas": []}
+
+
+def test_vender_carga_cotizacion_y_cobra_pidiendo_stock():
+    import flet as ft
+    seccion, pagina, exigidas, avisos, pagos, f2, cotizando = _vender()
+    seccion.al_recibir(_datos(3))
+    assert seccion.puede_salir() == "Tienes una venta sin cobrar."
+    # Otra cotización con la venta abierta: la actual pasa a espera
+    seccion.al_recibir(_datos(4))
+    assert seccion.puede_salir() == "Tienes una venta sin cobrar. Tienes 1 ventas en espera."
+    # Cobrar pide vender_sin_stock; un F2 repetido con el diálogo abierto no arranca otra cadena
+    f2()
+    assert [e[0] for e in exigidas] == ["vender_sin_stock"] and exigidas[0][2]["motivo"] is True and not pagos
+    dialogo = ft.AlertDialog()
+    dialogo.open = True
+    pagina.overlay.append(dialogo)
+    f2()
+    assert len(exigidas) == 1
+    # Cancelar: no se abre el pago; sin diálogo abierto F2 vuelve a empezar
+    dialogo.open = False
+    f2()
+    assert len(exigidas) == 2 and not pagos
+    # Autorizar: se abre el pago una sola vez
+    exigidas[1][1]({"id_usuario": 1}, "motivo")
+    assert pagos == [1]
+
+
+def test_vender_cotizando_se_apaga_al_cargar_y_no_duplica():
+    seccion, pagina, exigidas, avisos, pagos, f2, cotizando = _vender()
+    from types import SimpleNamespace
+    cotizando.on_change(SimpleNamespace(control=SimpleNamespace(value=True)))
+    seccion.al_recibir(_datos(3))
+    assert cotizando.value is False
+    # La misma cotización en la venta actual: no se vuelve a cargar
+    seccion.al_recibir(_datos(3))
+    assert avisos == ["La cotización #3 ya está abierta en Vender."]
+    assert seccion.puede_salir() == "Tienes una venta sin cobrar."
+    # ...ni cuando quedó en espera
+    seccion.al_recibir(_datos(4))
+    seccion.al_recibir(_datos(3))
+    assert len(avisos) == 2 and seccion.puede_salir() == "Tienes una venta sin cobrar. Tienes 1 ventas en espera."
 
 
 for nombre, f in list(globals().items()):

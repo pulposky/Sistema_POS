@@ -24,20 +24,23 @@ def guardar(productos: list[dict], cliente: dict | None, usuario: dict, notas: s
     } for p in productos]
     id_cotizacion = cotizacionesModel.guardar({
         "fecha": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-        "id_cliente": cliente["id_cliente"] if cliente else 1,
+        "id_cliente": cliente["id_cliente"] if cliente else 0,  # 0 = consumidor final (el cliente 1 es una persona real)
         "id_usuario": usuario.get("id_usuario", 1),
         "total": sum(l["subtotal"] for l in lineas),
         "vigente_hasta": date.today() + timedelta(days=_dias_vigencia()),
         "notas": notas,
     }, lineas)
-    # Ya está guardada: la bitácora no puede lanzar (registrar nunca lanza)
-    tope = tope_descuento(usuario)
-    for p in productos:
-        if tope is not None and float(p.get("descuento") or 0) > tope:
-            bitacoraModel.registrar(
-                usuario.get("id_usuario"), "descuento",
-                f"Cotización #{id_cotizacion}: {p.get('nombre')} al {float(p['descuento']):g}%",
-                id_autoriza=p.get("id_autoriza_descuento"))
+    # Ya está guardada: nada de aquí en adelante puede lanzar, o se guardaría dos veces
+    try:
+        tope = tope_descuento(usuario)
+        for p in productos:
+            if tope is not None and float(p.get("descuento") or 0) > tope:
+                bitacoraModel.registrar(
+                    usuario.get("id_usuario"), "descuento",
+                    f"Cotización #{id_cotizacion}: {p.get('nombre')} al {float(p['descuento']):g}%",
+                    id_autoriza=p.get("id_autoriza_descuento"))
+    except Exception as err:
+        print(f"Cotización {id_cotizacion} guardada; falló la bitácora: {err}")
     return id_cotizacion
 
 
@@ -77,7 +80,7 @@ def a_carrito(id_cotizacion) -> dict:
         if not any(o["factor"] == factor for o in linea["presentaciones"]):  # presentación que ya no existe
             linea["presentaciones"].append({"nombre": linea["unidad"], "factor": factor})
         productos.append(ventas.actualizar_descuento_producto(linea, descuento))
-    return {"productos": productos, "omitidas": omitidas, "cliente": cotizacion["cliente"],
+    return {"id_cotizacion": cotizacion["id_cotizacion"], "productos": productos, "omitidas": omitidas, "cliente": cotizacion["cliente"],
             "vencida": _vencida(cotizacion), "vigente_hasta": cotizacion["vigente_hasta"]}
 
 

@@ -374,10 +374,15 @@ def vender(contexto: Contexto) -> Seccion:
         pagina.run_task(enfocar_buscador)
 
     dialogo_pago = None
+    autorizando = False  # corre la cadena de autorizaciones de stock del cobro
+
+    def hay_dialogo_abierto():
+        return any(isinstance(c, ft.DialogControl) and not isinstance(c, ft.SnackBar) and c.open
+                   for c in pagina.overlay)
 
     def cobrar():
         doc = espera.actual  # la venta que se cobra, aunque luego cambie la pantalla
-        nonlocal dialogo_pago
+        nonlocal dialogo_pago, autorizando
         if not doc["productos"]:
             aviso(pagina, "Agrega productos antes de cobrar.", "info")
             return
@@ -385,16 +390,21 @@ def vender(contexto: Contexto) -> Seccion:
             return
         if dialogo_pago is not None and dialogo_pago.open:  # F2 o clic repetido
             return
+        # Con la cadena en marcha y un diálogo abierto no arranca otra; sin diálogo es que se canceló
+        if autorizando and hay_dialogo_abierto():
+            return
+        autorizando = True
         # Las líneas armadas cotizando o venidas de una cotización pueden deber la autorización de stock
         pendientes = [l for l in doc["productos"]
                       if ventas_controller.necesita_autorizacion_stock(l, l["cantidad"], otras_unidades(l))]
 
         def seguir():
-            nonlocal dialogo_pago
+            nonlocal dialogo_pago, autorizando
             if pendientes:  # si se cancela una, no se cobra
                 linea = pendientes.pop(0)
                 pedir_stock(linea, linea["cantidad"], float(linea.get("factor") or 1), seguir, forzar=True)
                 return
+            autorizando = False
             if espera.actual is not doc or not esta_abierta(doc):  # no se cobra otro documento
                 aviso(pagina, "La venta cambió mientras se autorizaba: vuelve a cobrar.", "info")
                 return
@@ -530,9 +540,13 @@ def vender(contexto: Contexto) -> Seccion:
 
     def al_recibir(datos):
         """Una cotización convertida: pasa a ser la venta actual (la que hubiera se aparta en espera)."""
+        if any(p.get("origen_cotizacion") == datos["id_cotizacion"]
+               for doc in [espera.actual, *espera.en_espera] for p in doc["productos"]):
+            aviso(pagina, f"La cotización #{datos['id_cotizacion']} ya está abierta en Vender.", "info")
+            return
         if espera.actual["productos"]:
             espera.poner_en_espera()
-        espera.actual.update(productos=datos["productos"], cliente=datos["cliente"])
+        espera.actual.update(productos=datos["productos"], cliente=datos["cliente"], cotizando=False)
         pintar()
         pagina.run_task(enfocar_buscador)
 
