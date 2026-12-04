@@ -2,7 +2,7 @@ from typing import Callable
 
 import flet as ft
 
-from ui.tema import BORDE, COLOR_BORRAR, COLOR_COBRAR, RADIO_PANEL, TINTA, TINTA_SUAVE
+from ui.tema import AZUL, AZUL_SUAVE, BORDE, COLOR_BORRAR, COLOR_COBRAR, FONDO, RADIO, RADIO_PANEL, TINTA, TINTA_SUAVE
 from utils.confirmacion import confirmar_view
 
 _COLORES_AVISO = {"exito": COLOR_COBRAR, "error": COLOR_BORRAR, "info": None}
@@ -67,6 +67,62 @@ def vacio(icono, titulo: str, detalle: str = "") -> ft.Container:
         + ([ft.Text(detalle, size=13, color=TINTA_SUAVE)] if detalle else []),
         horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=6, tight=True),
         alignment=ft.Alignment.CENTER, padding=32)
+
+
+def boton_principal(texto: str, icono, al_tocar, color: str = AZUL, **opciones) -> ft.Button:
+    """Acción principal de una pantalla o diálogo (una sola por vista). color: AZUL, COLOR_COBRAR o COLOR_BORRAR."""
+    return ft.Button(texto, icon=icono, on_click=al_tocar, **{"height": 40, "style": ft.ButtonStyle(
+        bgcolor={ft.ControlState.DISABLED: BORDE, ft.ControlState.DEFAULT: color},
+        color={ft.ControlState.DISABLED: TINTA_SUAVE, ft.ControlState.DEFAULT: ft.Colors.WHITE},
+        shape=ft.RoundedRectangleBorder(radius=RADIO)), **opciones})
+
+
+def boton_icono(icono, texto: str, al_tocar, color: str = TINTA_SUAVE) -> ft.IconButton:
+    """Acción de una fila: solo icono, con el texto como ayuda."""
+    return ft.IconButton(icono, tooltip=texto, icon_size=20, icon_color=color, on_click=lambda e: al_tocar())
+
+
+def tabla(*columnas: str, numericas=(), **opciones) -> ft.DataTable:
+    """Tabla sobria: líneas finas y columnas numéricas a la derecha. Ponerla dentro de marco_tabla."""
+    return ft.DataTable(
+        columns=[ft.DataColumn(ft.Text(c), numeric=c in numericas) for c in columnas], rows=[], expand=True,
+        column_spacing=24, horizontal_lines=ft.BorderSide(1, BORDE),
+        heading_text_style=ft.TextStyle(size=13, weight=ft.FontWeight.W_600, color=TINTA_SUAVE), **opciones)
+
+
+def marco_tabla(contenido: ft.DataTable, sin_datos: ft.Control | None = None) -> ft.Container:
+    """Panel que ocupa el alto libre y se desplaza por dentro; sin_datos (ver `vacio`) va debajo de la tabla."""
+    return panel(ft.Column([ft.Row([contenido])] + ([sin_datos] if sin_datos else []), scroll=ft.ScrollMode.AUTO),
+                 expand=True, padding=0)
+
+
+def atajo(tecla: str, texto: str) -> ft.Row:
+    """Tecla dibujada con lo que hace, para las barras de atajos."""
+    return ft.Row([ft.Container(ft.Text(tecla, size=12, weight=ft.FontWeight.BOLD, color=TINTA), bgcolor=ft.Colors.WHITE,
+                                border=ft.Border.all(1, BORDE), border_radius=4,
+                                padding=ft.Padding.symmetric(horizontal=8, vertical=3)),
+                   ft.Text(texto, size=13, color=TINTA_SUAVE)], spacing=8, tight=True)
+
+
+def barra_atajos(*pares: tuple[str, str]) -> ft.Container:
+    """Pie de un diálogo con sus teclas: barra_atajos(("Enter", "Elegir"), ("Esc", "Cerrar"))."""
+    return ft.Container(ft.Row([atajo(*p) for p in pares], spacing=24), bgcolor=FONDO,
+                        padding=ft.Padding.symmetric(horizontal=24, vertical=8),
+                        border=ft.Border(top=ft.BorderSide(1, BORDE)))
+
+
+def dialogo(titulo: str, contenido: ft.Control, acciones: list[ft.Control], icono=None, color: str = AZUL,
+            ancho: int = 440, **opciones) -> ft.AlertDialog:
+    """Diálogo con el estilo común: icono en círculo, título y acciones a la derecha.
+    No uses scroll con tight en `contenido`: Flet lo estira hasta llenar la ventana."""
+    cabecera = [ft.Container(ft.Icon(icono, color=color, size=22), width=40, height=40, border_radius=20,
+                             bgcolor=AZUL_SUAVE if color == AZUL else ft.Colors.with_opacity(0.10, color),
+                             alignment=ft.Alignment.CENTER)] if icono else []
+    return ft.AlertDialog(**{
+        "modal": True, "bgcolor": ft.Colors.WHITE, "shape": ft.RoundedRectangleBorder(radius=RADIO_PANEL),
+        "title": ft.Row([*cabecera, ft.Text(titulo, size=20, weight=ft.FontWeight.BOLD, color=TINTA)], spacing=12),
+        "content": ft.Container(contenido, width=ancho), "actions": acciones,
+        "actions_alignment": ft.MainAxisAlignment.END, **opciones})
 
 
 class Paginador:
