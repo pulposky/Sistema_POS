@@ -11,7 +11,7 @@ import flet as ft
 
 from models import loginModel
 from ui.shell import Seccion
-from ui.tema import AZUL, AZUL_OSCURO, COLOR_BORRAR, RADIO, RADIO_PANEL, TINTA, TINTA_SUAVE
+from ui.tema import AZUL, AZUL_OSCURO, COLOR_BORRAR, COLOR_PENDIENTE, RADIO, RADIO_PANEL, TINTA, TINTA_SUAVE
 from utils.marca import datos_negocio, logo_ui
 
 _DIAS = ("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")
@@ -54,7 +54,7 @@ def login_view(pagina: ft.Page, al_entrar) -> Seccion:
         else:
             pagina.run_task(password.focus)
 
-    estilo = dict(height=56, border_radius=RADIO, border_color="#B8C2D0", focused_border_color=AZUL, text_size=16)
+    estilo = dict(width=380, height=56, text_size=16)
     usuario = ft.TextField(label="Usuario", prefix_icon=ft.Icons.PERSON_OUTLINE, autofocus=True,
                            on_submit=a_password, **estilo)
     password = ft.TextField(label="Contraseña", prefix_icon=ft.Icons.LOCK_OUTLINE, password=True,
@@ -66,17 +66,24 @@ def login_view(pagina: ft.Page, al_entrar) -> Seccion:
         padding=12, bgcolor="#FDECEC", border_radius=RADIO, visible=False)
 
     marca = ft.Container(
-        expand=5, bgcolor=AZUL_OSCURO, border_radius=RADIO_PANEL, padding=56,
-        content=ft.Column([
-            ft.Container(ft.Image(src=logo_ui(), width=72, height=72, fit=ft.BoxFit.CONTAIN),
-                         bgcolor=ft.Colors.WHITE, border_radius=RADIO_PANEL, padding=12),
-            ft.Column([
-                ft.Text(datos_negocio()["nombre"] or "Mi negocio", size=44, weight=ft.FontWeight.BOLD,
-                        color=ft.Colors.WHITE),
-                ft.Text("Punto de venta", size=20, color="#C9D8EE"),
-            ], spacing=4, tight=True),
-            ft.Text(_fecha_larga(date.today()), size=15, color="#C9D8EE"),
-        ], alignment=ft.MainAxisAlignment.SPACE_BETWEEN))
+        expand=5, bgcolor=AZUL_OSCURO, border_radius=RADIO_PANEL, clip_behavior=ft.ClipBehavior.ANTI_ALIAS,
+        content=ft.Stack([
+            # Marca de agua: una caja registradora que se sale por la esquina
+            ft.Container(ft.Icon(ft.Icons.POINT_OF_SALE, size=620, color=ft.Colors.with_opacity(0.07, ft.Colors.WHITE)),
+                         right=-120, bottom=-120),
+            ft.Container(padding=56, left=0, right=0, top=0, bottom=0, content=ft.Column([
+                ft.Container(ft.Image(src=logo_ui(), width=72, height=72, fit=ft.BoxFit.CONTAIN),
+                             bgcolor=ft.Colors.WHITE, border_radius=RADIO_PANEL, padding=12),
+                ft.Column([
+                    ft.Text(datos_negocio()["nombre"] or "Mi negocio", size=52, weight=ft.FontWeight.BOLD,
+                            color=ft.Colors.WHITE),
+                    ft.Text("Punto de venta", size=20, color="#C9D8EE"),
+                    ft.Container(width=56, height=4, bgcolor=COLOR_PENDIENTE, border_radius=2,
+                                 margin=ft.Margin.symmetric(vertical=12)),
+                    ft.Text(_fecha_larga(date.today()), size=15, color="#C9D8EE"),
+                ], spacing=4, tight=True),
+            ], alignment=ft.MainAxisAlignment.SPACE_BETWEEN)),
+        ], expand=True))
 
     formulario = ft.Container(
         expand=6, alignment=ft.Alignment.CENTER,
