@@ -7,8 +7,6 @@ Permisos, Bitácora y Respaldo. Cada una consulta la base solo cuando se muestra
 F5 recarga la sección visible; Esc cierra el diálogo abierto (ui/shell.py).
 """
 
-import os
-import shutil
 from datetime import datetime
 
 import flet as ft
@@ -16,16 +14,16 @@ import flet as ft
 from controllers import adminController
 from database.bd import DB_HOST, DB_NAME, DB_PORT, DB_USER
 from models import bitacoraModel, configModel, permisosModel
-from models.adminModel import UMBRAL_STOCK_BAJO
+from models.adminModel import umbral_stock_bajo
 from models.ventasModel import listar_categorias
 from ui.componentes import Paginador, confirmar, etiqueta, panel, vacio
 from ui.shell import Contexto, Seccion
 from ui.tema import AZUL, AZUL_SUAVE, BORDE, COLOR_BORRAR, COLOR_COBRAR, RADIO, TINTA, TINTA_SUAVE
 from utils import exportarBitacora
-from utils.marca import logo_ui, ruta_logo_guardado, titulo_ventana
 from utils.notificaciones import mostrar_notificacion
 from utils.permisos import CATALOGO
 from views.adminImpresion import Impresion
+from views.adminNegocio import Negocio
 from views.adminInicio import plata, tablero
 
 ROLES = ["Admin", "Administrador", "Facturador"]
@@ -294,7 +292,7 @@ def admin_panel_view(contexto: Contexto) -> Seccion:
 
     campo_buscar = ft.TextField(hint_text="Código, nombre o categoría (Enter para buscar)", width=400, dense=True,
                                 prefix_icon=ft.Icons.SEARCH, on_submit=lambda e: recargar())
-    solo_stock_bajo = ft.Checkbox(label=f"Solo stock bajo ({UMBRAL_STOCK_BAJO} o menos)",
+    solo_stock_bajo = ft.Checkbox(label=f"Solo stock bajo ({umbral_stock_bajo()} o menos)",
                                   on_change=lambda e: recargar())
     contador_productos = ft.Text("", size=13, color=TINTA_SUAVE)
     tabla_productos = _tabla("Código", "Nombre", "Categoría", "Precio", "Stock", "Estado", "Acciones",
@@ -329,7 +327,7 @@ def admin_panel_view(contexto: Contexto) -> Seccion:
     def cargar_productos():
         productos = adminController.listar_productos(campo_buscar.value)
         if solo_stock_bajo.value:
-            productos = [p for p in productos if es_activo(p) and float(p.get("stock") or 0) <= UMBRAL_STOCK_BAJO]
+            productos = [p for p in productos if es_activo(p) and float(p.get("stock") or 0) <= umbral_stock_bajo()]
         paginador_productos.mostrar(productos)
         contador_productos.value = f"{len(productos):,} producto{'' if len(productos) == 1 else 's'}"
         tabla_productos.visible = bool(productos)
@@ -376,66 +374,15 @@ def admin_panel_view(contexto: Contexto) -> Seccion:
 
     # ================== NEGOCIO ==================
 
-    campos_negocio = {
-        "nombre_negocio": ft.TextField(label="Nombre del negocio"),
-        "nit": ft.TextField(label="NIT"),
-        "direccion": ft.TextField(label="Dirección"),
-        "telefono": ft.TextField(label="Teléfono"),
-    }
-    negocio_cargado = False
-    logo_nuevo = None  # ruta del logo elegido; se copia al guardar
-    vista_logo = ft.Image(src=logo_ui(), width=120, height=120, fit=ft.BoxFit.CONTAIN)
-
-    def cargar_negocio():
-        nonlocal logo_nuevo, negocio_cargado
-        if not configModel.cargada():  # los valores por defecto no se pueden mostrar como si fueran los guardados
-            raise ConnectionError("sin conexión a la base de datos")
-        guardado = configModel.todas()
-        for clave, campo in campos_negocio.items():
-            campo.value = guardado[clave]
-        logo_nuevo, negocio_cargado = None, True
-        vista_logo.src = logo_ui()
-
-    async def elegir_logo(e):
-        nonlocal logo_nuevo
+    async def elegir_logo():
         archivos = await selector_archivos.pick_files(dialog_title="Elegir logo", file_type=ft.FilePickerFileType.IMAGE)
-        if archivos:
-            logo_nuevo = vista_logo.src = archivos[0].path
-            pagina.update()
+        return archivos[0].path if archivos else None
 
-    def guardar_negocio(e=None):
-        if not negocio_cargado:  # con los campos vacíos se borrarían los datos guardados
-            mostrar_notificacion(pagina, "No se leyeron los datos. Toca Recargar (F5) y vuelve a intentar.", error=True)
-            return
-        valores = {clave: campo.value.strip() for clave, campo in campos_negocio.items()}
-        if not valores["nombre_negocio"]:
-            mostrar_notificacion(pagina, "El nombre del negocio es obligatorio.", error=True)
-            return
-        try:
-            if logo_nuevo:
-                destino = ruta_logo_guardado()
-                if not (os.path.exists(destino) and os.path.samefile(logo_nuevo, destino)):
-                    shutil.copyfile(logo_nuevo, destino)
-                valores["logo"] = "assets/logo_negocio.png"
-            configModel.guardar(valores)
-        except Exception as error:
-            avisar_error("No se pudo guardar los datos del negocio.", error)
-            return
-        pagina.title = titulo_ventana()
-        cargar_negocio()
-        mostrar_notificacion(pagina, "Datos del negocio guardados.")
-
+    negocio = Negocio(pagina, mostrar_notificacion, elegir_logo, avisar_error)
     vista_negocio = _seccion(
-        "Negocio", "Estos datos salen en los tickets y en los PDF.",
-        [_principal("Guardar", ft.Icons.CHECK, guardar_negocio)],
-        panel(ft.Row([
-            ft.Column([ft.Container(height=1), *campos_negocio.values()], spacing=12, expand=3,
-                      horizontal_alignment=ft.CrossAxisAlignment.STRETCH),
-            ft.Column([ft.Container(vista_logo, padding=12, border=ft.Border.all(1, BORDE), border_radius=RADIO),
-                       ft.OutlinedButton("Elegir logo", icon=ft.Icons.IMAGE_OUTLINED, on_click=elegir_logo)],
-                      spacing=12, expand=2, horizontal_alignment=ft.CrossAxisAlignment.CENTER),
-        ], spacing=24, vertical_alignment=ft.CrossAxisAlignment.START)),
-        scroll=ft.ScrollMode.AUTO)
+        "Negocio", "Datos, apariencia y reglas de venta del negocio.",
+        [_principal("Guardar", ft.Icons.CHECK, negocio.guardar)],
+        negocio.contenido)
 
     # ================== IMPRESIÓN ==================
 
@@ -632,7 +579,7 @@ def admin_panel_view(contexto: Contexto) -> Seccion:
               "negocio": vista_negocio, "impresion": vista_impresion, "permisos": vista_permisos, "bitacora": vista_bitacora,
               "respaldo": vista_respaldo}
     cargadores = {"inicio": cargar_inicio, "usuarios": cargar_usuarios, "productos": cargar_productos,
-                  "negocio": cargar_negocio, "impresion": impresion.cargar, "permisos": cargar_facturadores, "bitacora": cargar_bitacora}
+                  "negocio": negocio.cargar, "impresion": impresion.cargar, "permisos": cargar_facturadores, "bitacora": cargar_bitacora}
     pestanas = {clave: ft.Container(ft.TextButton(texto, icon=icono, on_click=lambda e, c=clave: mostrar(c)))
                 for clave, (texto, icono) in SECCIONES.items()}
     cuerpo = ft.Container(expand=True)
@@ -656,7 +603,7 @@ def admin_panel_view(contexto: Contexto) -> Seccion:
             pestana.content.style = ft.ButtonStyle(
                 color=AZUL if activa else TINTA_SUAVE, bgcolor=AZUL_SUAVE if activa else None,
                 text_style=ft.TextStyle(size=14, weight=ft.FontWeight.BOLD if activa else ft.FontWeight.W_500))
-        if clave == "negocio" and negocio_cargado:
+        if clave == "negocio" and negocio.cargado:
             pagina.update()  # releer borraría lo que se esté escribiendo
         else:
             recargar()

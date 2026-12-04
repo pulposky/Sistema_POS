@@ -17,8 +17,10 @@ import flet as ft
 from controllers import remisionController as remision_controller
 from controllers.facturasController import anular_documento
 from controllers.esperaController import DocumentosEnEspera
-from ui.componentes import aviso, boton_accion, celda_editable, confirmar
+from ui.componentes import aviso, boton_principal, confirmar, dialogo as dialogo_base, tabla as tabla_base
 from ui.shell import Seccion, Contexto
+from ui.tema import AZUL, AZUL_SUAVE, BORDE, COLOR_COBRAR, TINTA, TINTA_SUAVE
+from views import documento as doc_ui
 from utils.buscarCliente import buscar_cliente_view
 from utils.buscarProducto import buscar_producto_view
 from utils.crearP_C import Crear
@@ -53,42 +55,38 @@ def remision(contexto: Contexto) -> Seccion:
     opciones = remision_controller.obtener_opciones_remision()
 
     # ---------------- CONTROLES ----------------
-    encabezado = ft.Text("Remisión nueva", size=18, weight=ft.FontWeight.BOLD)
-    nombre_cliente = ft.Text("Sin cliente", size=15, weight=ft.FontWeight.BOLD)
-    detalle_consulta = ft.Text("", size=13, visible=False)
-    texto_productos = ft.Text("Productos: 0", size=15)
-    texto_cantidad = ft.Text("Cantidad total: 0", size=15)
-    pestanas = ft.Row(wrap=True, spacing=6, visible=False)
+    encabezado = ft.Text("Remisión nueva", size=22, weight=ft.FontWeight.BOLD, color=TINTA, data="encabezado")
+    nombre_cliente = ft.Text("Sin cliente", size=15, weight=ft.FontWeight.BOLD, color=TINTA, max_lines=1,
+                             overflow=ft.TextOverflow.ELLIPSIS)
+    detalle_consulta = ft.Text("", size=13, color=TINTA)
+    banda_consulta = ft.Container(ft.Row([ft.Icon(ft.Icons.LOCK_OUTLINE, size=18, color=AZUL), detalle_consulta],
+                                         spacing=8), bgcolor=AZUL_SUAVE, border_radius=8, visible=False,
+                                  padding=ft.Padding.symmetric(horizontal=12, vertical=8))
+    texto_productos = ft.Text("0", size=14, color=TINTA)
+    texto_cantidad = ft.Text("0", size=14, color=TINTA)
+    pestanas = ft.Row(wrap=True, spacing=8, visible=False, data="pestanas")
+    sin_lineas = doc_ui.carrito_vacio("La remisión está vacía", "Presiona F3 para buscar los productos que salen.")
 
-    tabla = ft.DataTable(
-        columns=[ft.DataColumn(ft.Text(t)) for t in (
-            "Código", "Producto", "Cantidad", "Unidad", "Precio", "Subtotal", "")],
-        rows=[],
-        border=ft.Border.all(1, ft.Colors.BLACK_26),
-        border_radius=8,
-        vertical_lines=ft.BorderSide(1, ft.Colors.BLACK_12),
-        horizontal_lines=ft.BorderSide(1, ft.Colors.BLACK_26),
-    )
+    tabla = tabla_base("Producto", "Cantidad", "Unidad", "Precio", "Subtotal", "",
+                       numericas=("Precio", "Subtotal"), data="tabla")
 
     # ---------------- PINTAR ----------------
     def fila(p, i, editable):
         cantidad = remision_controller.formatear_cantidad(p.get("cantidad", 1))
         if editable:
-            c_cantidad = celda_editable(pagina, p, cantidad,
-                                        remision_controller.actualizar_cantidad_producto_remision, 0, pintar,
-                                        invalido="Cantidad no válida")
-            c_quitar = ft.DataCell(ft.IconButton(icon=ft.Icons.CLOSE, icon_color=ft.Colors.RED,
-                                                 tooltip="Quitar línea", on_click=lambda e, i=i: quitar_linea(i)))
+            c_cantidad = doc_ui.celda_cantidad(pagina, p, cantidad,
+                                               remision_controller.actualizar_cantidad_producto_remision, pintar,
+                                               invalido="Cantidad no válida")
+            c_quitar = doc_ui.celda_quitar(lambda i=i: quitar_linea(i))
         else:
-            c_cantidad = ft.DataCell(ft.Text(cantidad))
+            c_cantidad = ft.DataCell(ft.Text(cantidad, size=14, color=TINTA))
             c_quitar = ft.DataCell(ft.Text(""))
         return ft.DataRow(cells=[
-            ft.DataCell(ft.Text(str(p.get("id", "-")))),
-            ft.DataCell(ft.Text(p.get("nombre", "Sin nombre"))),
+            doc_ui.celda_producto(p.get("nombre", "Sin nombre"), str(p.get("id", "-"))),
             c_cantidad,
-            ft.DataCell(ft.Text(str(p.get("unidad", "UND")))),
-            ft.DataCell(ft.Text(f"${float(p.get('precio', 0)):,.2f}")),
-            ft.DataCell(ft.Text(f"${float(p.get('subtotal', 0)):,.2f}")),
+            ft.DataCell(ft.Text(str(p.get("unidad", "UND")), size=14, color=TINTA_SUAVE)),
+            doc_ui.celda_dinero(p.get("precio", 0)),
+            doc_ui.celda_dinero(p.get("subtotal", 0), fuerte=True),
             c_quitar,
         ])
 
@@ -101,20 +99,26 @@ def remision(contexto: Contexto) -> Seccion:
         else:
             productos, cliente = espera.actual["productos"], espera.actual["cliente"]
             encabezado.value = "Remisión nueva"
-        detalle_consulta.visible = bool(consulta)
+        banda_consulta.visible = bool(consulta)
+        sin_lineas.visible = not productos
         tabla.rows = [fila(p, i, not consulta) for i, p in enumerate(productos)]
         nombre_cliente.value = _texto_cliente(cliente)
 
         resumen = remision_controller.calcular_resumen(productos)
-        texto_productos.value = f"Productos: {resumen['productos']}"
-        texto_cantidad.value = f"Cantidad total: {resumen['cantidad_total']}"
+        texto_productos.value = str(resumen["productos"])
+        texto_cantidad.value = str(resumen["cantidad_total"])
 
-        pestanas.controls = [ft.FilledButton("Remisión actual", icon=ft.Icons.LOCAL_SHIPPING,
-                                             on_click=lambda e: salir_consulta())] + [
-            ft.OutlinedButton(f"En espera {i + 1} · {len(doc['productos'])} productos", icon=ft.Icons.PAUSE,
-                              on_click=lambda e, i=i: retomar(i))
+        actual = espera.actual
+        pestanas.controls = [doc_ui.pestana(
+            "Remisión actual", f"{len(actual['productos'])} productos", ft.Icons.LOCAL_SHIPPING_OUTLINED,
+            not consulta, lambda e: salir_consulta())] + [
+            doc_ui.pestana(
+                f"Espera {i + 1}: {_texto_cliente(doc['cliente'])}",
+                f"{len(doc['productos'])} productos · desde las {doc_ui.hora_en_espera(doc)}",
+                ft.Icons.PAUSE_CIRCLE_OUTLINE, False, lambda e, i=i: retomar(i))
             for i, doc in enumerate(espera.en_espera)
-        ]
+        ] + ([doc_ui.pestana(f"Consultando #{consulta['id']:04d}", consulta["tipo"], ft.Icons.HISTORY, True,
+                             lambda e: None)] if consulta else [])
         pestanas.visible = espera.cuantos_en_espera() > 0 or bool(consulta)
         boton_imprimir.visible = bool(consulta)
         pagina.update()
@@ -311,11 +315,11 @@ def remision(contexto: Contexto) -> Seccion:
             return
         pintar()  # lo visible es lo que se genera
 
-        campo_notas = ft.TextField(label="Notas", width=400, multiline=True, max_lines=3,
+        campo_notas = ft.TextField(label="Notas", multiline=True, min_lines=2, max_lines=3,
                                    visible=True)  # el motivo inicial lleva notas
         motivo = ft.RadioGroup(
             value=MOTIVO_CON_NOTAS,
-            content=ft.Column([ft.Radio(value=o, label=o) for o in opciones], spacing=6),
+            content=ft.Column([ft.Radio(value=o, label=o) for o in opciones], spacing=4),
         )
 
         def cambio_motivo(e):
@@ -335,17 +339,13 @@ def remision(contexto: Contexto) -> Seccion:
             cerrar()
             guardar_remision(doc, motivo.value, campo_notas.value if campo_notas.visible else "")
 
-        dialogo = ft.AlertDialog(
-            modal=True,
-            title=ft.Text("Generar remisión", weight=ft.FontWeight.BOLD),
-            content=ft.Container(width=430, content=ft.Column(
-                [ft.Text("Selecciona el motivo de la remisión:"), motivo, campo_notas], spacing=10)),
-            actions=[
-                ft.TextButton("Cancelar", on_click=cerrar),
-                boton_accion("Generar PDF", ft.Icons.PICTURE_AS_PDF, aceptar, tipo="cobrar"),
-            ],
-            actions_alignment=ft.MainAxisAlignment.END,
-        )
+        dialogo = dialogo_base(
+            "Generar remisión",
+            ft.Column([ft.Text("Selecciona el motivo de la remisión", size=14, color=TINTA_SUAVE), motivo, campo_notas],
+                      spacing=8, tight=True),
+            [ft.TextButton("Cancelar (Esc)", on_click=cerrar),
+             boton_principal("Generar PDF (Enter)", ft.Icons.PICTURE_AS_PDF, aceptar, COLOR_COBRAR)],
+            icono=ft.Icons.LOCAL_SHIPPING_OUTLINED, ancho=440)
 
         # Teclado del diálogo (lo enruta la carcasa): Esc cierra, Enter genera.
         def teclado_dialogo(e):
@@ -382,50 +382,41 @@ def remision(contexto: Contexto) -> Seccion:
 
     # ---------------- LAYOUT ----------------
     def boton(texto, icono, atajo, tipo="normal"):
-        return boton_accion(texto, icono, lambda e: acciones[atajo](), atajo, tipo)
+        return doc_ui.boton_tecla(texto, icono, lambda e: acciones[atajo](), atajo, tipo)
 
-    boton_imprimir = boton_accion("Imprimir", ft.Icons.PRINT, lambda e: imprimir_consultada())
+    boton_imprimir = doc_ui.boton_tecla("Imprimir", ft.Icons.PRINT_OUTLINED, lambda e: imprimir_consultada(), None)
     boton_imprimir.visible = False
 
-    barra_acciones = ft.Row([
+    barra = doc_ui.barra_acciones(
         boton("Buscar", ft.Icons.MANAGE_SEARCH, "F3"),
         boton("Cliente", ft.Icons.PERSON_SEARCH, "F1"),
-        boton("En espera", ft.Icons.PAUSE_CIRCLE, "F4"),
-        boton("Crear P/C", ft.Icons.PERSON_ADD, "F8"),
-        boton_accion("Consultar", ft.Icons.HISTORY, lambda e: navegar(1), "F6/F7"),
+        boton("En espera", ft.Icons.PAUSE_CIRCLE_OUTLINE, "F4"),
+        doc_ui.boton_tecla("Consultar", ft.Icons.HISTORY, lambda e: navegar(1), "F6/F7"),
         boton_imprimir,
-        boton("Borrar / Anular", ft.Icons.DELETE, "F5", "borrar"),
-    ], wrap=True, spacing=6)
-
-    panel_izquierdo = ft.Column([
-        ft.Row([encabezado, detalle_consulta], spacing=16),
-        barra_acciones,
-        pestanas,
-        ft.Container(
-            expand=True,
-            content=ft.Column([ft.Row([tabla], scroll=ft.ScrollMode.AUTO)],
-                              expand=True, scroll=ft.ScrollMode.AUTO),
-        ),
-    ], expand=True, spacing=12)
-
-    panel_derecho = ft.Container(
-        width=280,
-        padding=16,
-        border=ft.Border.all(1, ft.Colors.BLACK_26),
-        border_radius=8,
-        content=ft.Column([
-            ft.Text("Cliente", size=13, color=ft.Colors.GREY),
-            nombre_cliente,
-            ft.Divider(),
-            texto_productos,
-            texto_cantidad,
-            ft.Text("Valor: No aplica", size=15),
-            ft.Divider(),
-            boton("Generar remisión", ft.Icons.LOCAL_SHIPPING, "F2", "cobrar"),
-        ], spacing=10),
+        boton("Crear P/C", ft.Icons.PERSON_ADD_ALT, "F8", "discreto"),
+        boton("Borrar / Anular", ft.Icons.DELETE_OUTLINE, "F5", "borrar"),
     )
 
-    contenido = ft.Row([panel_izquierdo, panel_derecho], expand=True, spacing=12,
+    panel_izquierdo = ft.Column([
+        encabezado,
+        banda_consulta,
+        barra,
+        pestanas,
+        doc_ui.marco_lineas(tabla, sin_lineas),
+    ], expand=True, spacing=12)
+
+    panel_derecho = doc_ui.panel_resumen(
+        doc_ui.boton_tercero("Cliente", nombre_cliente, ft.Icons.PERSON_OUTLINE, lambda e: buscar_cliente(), "F1"),
+        ft.Divider(height=1, color=BORDE),
+        doc_ui.fila_dato("Productos", texto_productos),
+        doc_ui.fila_dato("Cantidad total", texto_cantidad),
+        doc_ui.fila_dato("Valor", ft.Text("No aplica", size=14, color=TINTA_SUAVE)),
+        ft.Text("Una remisión saca productos sin cobrar: no mueve plata.", size=12, color=TINTA_SUAVE),
+        boton_principal("Generar remisión (F2)", ft.Icons.LOCAL_SHIPPING_OUTLINED, lambda e: acciones["F2"](),
+                        COLOR_COBRAR, height=56),
+    )
+
+    contenido = ft.Row([panel_izquierdo, panel_derecho], expand=True, spacing=16,
                        vertical_alignment=ft.CrossAxisAlignment.START)
 
     def puede_salir():

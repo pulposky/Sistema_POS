@@ -59,22 +59,14 @@ def confirmar_view(pagina: ft.Page, mensaje, callback):
         elif e.key == "Enter":
             confirmar()
 
-    # Construyo el diálogo modal con botones de confirmar y cancelar
-    dialog = ft.AlertDialog(
-        modal=True,
-        title=ft.Text("Confirmar", weight="bold"),
-        content=ft.Text(mensaje, size=16),
-        actions=[
-            ft.TextButton("Cancelar [Esc]", on_click=cancelar),
-            ft.Button(
-                "Confirmar [Enter]",
-                bgcolor=ft.Colors.RED,
-                color=ft.Colors.WHITE,
-                on_click=confirmar
-            )
-        ],
-        actions_alignment=ft.MainAxisAlignment.END
-    )
+    from ui.componentes import boton_principal, dialogo  # aquí dentro: componentes importa este módulo
+    from ui.tema import COLOR_BORRAR, TINTA
+
+    dialog = dialogo(
+        "Confirmar", ft.Text(mensaje, size=16, color=TINTA),
+        [ft.TextButton("Cancelar (Esc)", on_click=cancelar),
+         boton_principal("Confirmar (Enter)", ft.Icons.CHECK, confirmar, COLOR_BORRAR)],
+        ft.Icons.WARNING_AMBER_ROUNDED, COLOR_BORRAR, ancho=420)
 
     # El teclado del diálogo lo enruta la carcasa (ui/shell.py)
     dialog.al_teclado = teclado

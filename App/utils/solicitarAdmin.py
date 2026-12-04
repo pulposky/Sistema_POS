@@ -1,6 +1,8 @@
 import flet as ft
 
 from models.loginModel import autenticar_admin
+from ui.componentes import boton_principal, dialogo
+from ui.tema import TINTA, TINTA_SUAVE
 
 # ============================================================================
 # MÓDULO DE SOLICITUD DE CONTRASEÑA DE ADMINISTRADOR
@@ -85,8 +87,7 @@ def solicitar_password_admin(pagina: ft.Page, callback, id_usuario=None, al_bloq
                     al_bloquear()
                 callback(False)
                 return
-            mensaje.value = "Contraseña de administrador incorrecta."
-            mensaje.color = ft.Colors.RED
+            campo_password.error = f"Contraseña incorrecta. Intento {fallos} de {MAX_INTENTOS}."
             campo_password.value = ""
             pagina.update()
 
@@ -104,45 +105,23 @@ def solicitar_password_admin(pagina: ft.Page, callback, id_usuario=None, al_bloq
         elif e.key == "Enter":
             validar()
 
-    # Campo donde se escribe la contraseña del administrador
     campo_password = ft.TextField(
-        label="Contraseña de administrador",
-        password=True,
-        can_reveal_password=True,
-        width=300,
-        autofocus=True,
-        on_submit=validar
-    )
+        label="Contraseña de administrador", password=True, can_reveal_password=True, text_size=18,
+        autofocus=True, on_submit=validar, on_change=lambda e: limpiar_error())
 
-    # Texto para mostrar el mensaje de error si la contraseña es incorrecta
-    mensaje = ft.Text("", size=12)
+    def limpiar_error():
+        if campo_password.error:
+            campo_password.error = None
+            pagina.update()
 
-    # Construyo el diálogo modal con el aviso, el campo y los botones
-    dialog = ft.AlertDialog(
-        modal=True,
-        title=ft.Text("Acceso restringido", weight="bold"),
-        content=ft.Column(
-            [
-                ft.Text("Esta opción está reservada a administradores.", size=13),
-                ft.Text("Ingrese la contraseña de un administrador para continuar.", size=13),
-                campo_password,
-                mensaje
-            ],
-            width=320,
-            height=160,
-            spacing=10
-        ),
-        actions=[
-            ft.TextButton("Cancelar [Esc]", on_click=cancelar),
-            ft.Button(
-                "Aceptar [Enter]",
-                bgcolor=ft.Colors.GREEN,
-                color=ft.Colors.WHITE,
-                on_click=validar
-            )
-        ],
-        actions_alignment=ft.MainAxisAlignment.END
-    )
+    dialog = dialogo(
+        "Acceso restringido",
+        ft.Column([ft.Text("Esta opción está reservada a administradores.", size=15, color=TINTA),
+                   ft.Text("Escribe la contraseña de un administrador para continuar.", size=13, color=TINTA_SUAVE),
+                   campo_password], spacing=12, tight=True),
+        [ft.TextButton("Cancelar (Esc)", on_click=cancelar),
+         boton_principal("Aceptar (Enter)", ft.Icons.LOCK_OPEN, validar)],
+        ft.Icons.LOCK_OUTLINE, ancho=420)
 
     # El teclado del diálogo lo enruta la carcasa (ui/shell.py)
     dialog.al_teclado = teclado

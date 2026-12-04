@@ -11,7 +11,7 @@ from reportlab.platypus import Image, Paragraph, SimpleDocTemplate, Spacer, Tabl
 
 import utils.generarFactura as generar_factura
 from models import cotizacionesModel
-from utils.marca import datos_negocio
+from utils.marca import datos_negocio, lineas_contacto
 
 
 def _dinero(valor):
@@ -34,7 +34,7 @@ def generar(id_cotizacion) -> str:
     cliente = cotizacion.get("cliente") or {}
 
     cabecera = [Paragraph(f"<b>{escape(str(negocio['nombre']))}</b>", estilos["Heading3"])]
-    for texto in (f"NIT: {negocio['nit']}" if negocio["nit"] else "", negocio["direccion"], negocio["telefono"]):
+    for texto in (negocio["eslogan"], *lineas_contacto(negocio)):
         if texto:
             cabecera.append(Paragraph(escape(str(texto)), normal))
     logo = [Image(negocio["logo"], width=22 * mm, height=22 * mm)] if os.path.exists(negocio["logo"]) else [""]

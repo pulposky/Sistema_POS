@@ -7,7 +7,8 @@ import flet as ft
 
 from controllers import cajaController
 from models import bitacoraModel, cajaModel
-from ui.componentes import aviso, aviso_pdf, confirmar
+from ui.componentes import aviso, aviso_pdf, boton_principal, confirmar, dialogo as _dialogo
+from ui.tema import BORDE, COLOR_BORRAR, COLOR_COBRAR, COLOR_PENDIENTE, TINTA, TINTA_SUAVE
 from utils import generarFactura
 from utils.montos import leer_monto
 
@@ -55,13 +56,18 @@ def pedir_monto(pagina, titulo: str, etiqueta: str, callback: Callable[[float | 
         elif e.key == "Enter":
             aceptar()
 
-    campo = ft.TextField(label=etiqueta, width=320, autofocus=True, prefix=ft.Text("$"), on_submit=aceptar)
-    dialogo = ft.AlertDialog(
-        modal=True, title=ft.Text(titulo, weight="bold"),
-        content=ft.Column(([ft.Text(nota, size=13)] if nota else []) + [campo], width=340, tight=True, spacing=10),
-        actions=[ft.TextButton("Cancelar [Esc]", on_click=cancelar),
-                 ft.Button("Aceptar [Enter]", bgcolor=ft.Colors.GREEN, color=ft.Colors.WHITE, on_click=aceptar)],
-        actions_alignment=ft.MainAxisAlignment.END)
+    campo = ft.TextField(label=etiqueta, autofocus=True, text_size=24, prefix=ft.Text("$"), text_align=ft.TextAlign.RIGHT,
+                         on_submit=aceptar, on_change=lambda e: quitar_error())
+
+    def quitar_error():
+        if campo.error:
+            campo.error = None
+            pagina.update()
+
+    dialogo = _dialogo(
+        titulo, ft.Column(([ft.Text(nota, size=13, color=TINTA_SUAVE)] if nota else []) + [campo], spacing=12, tight=True),
+        [ft.TextButton("Cancelar (Esc)", on_click=cancelar), boton_principal("Aceptar (Enter)", ft.Icons.CHECK, aceptar)],
+        ft.Icons.PAYMENTS_OUTLINED, COLOR_COBRAR, ancho=400)
     dialogo.al_teclado = teclado  # la carcasa enruta el teclado (ui/shell.py)
     return dialogo
 
@@ -90,8 +96,47 @@ def abrir_caja(contexto, al_abrir: Callable[[], None] | None = None):
     _mostrar(pagina, pedir_monto(pagina, "Abrir caja", "Base en efectivo", con_base))
 
 
-def resumen_cierre(pagina, lineas: list[str], diferencia: float | None):
-    """Diálogo con el cierre ya hecho; la diferencia sale en rojo si no es 0."""
+def _plata(valor, signo=False) -> str:
+    valor = float(valor or 0)
+    return f"{'-' if valor < 0 else '+' if signo and valor > 0 else ''}${abs(valor):,.0f}"
+
+
+def _renglon(texto, valor, fuerte=False) -> ft.Row:
+    peso = ft.FontWeight.BOLD if fuerte else None
+    return ft.Row([ft.Text(texto, size=14, color=TINTA if fuerte else TINTA_SUAVE, weight=peso, expand=True),
+                   ft.Text(valor, size=15, color=TINTA, weight=peso)], spacing=8)
+
+
+def detalle_cierre(resumen: dict) -> list[ft.Control]:
+    """El cierre en renglones ordenados (la impresión y el PDF usan `texto_cierre`)."""
+    web, anuladas, dev = resumen["web"], resumen["anuladas"], resumen["devoluciones"]
+    filas = [_renglon("Base en efectivo", _plata(resumen["base"])), ft.Divider(height=8, color=BORDE),
+             ft.Text("Ventas por método", size=13, weight=ft.FontWeight.W_600, color=TINTA_SUAVE)]
+    filas += [_renglon(f"{metodo} ({d['cantidad']})", _plata(d["total"])) for metodo, d in resumen["por_metodo"].items()]
+    if "Mixto" in resumen["por_metodo"]:
+        filas += [_renglon("   Mixto en efectivo", _plata(resumen["mixto_efectivo"])),
+                  _renglon("   Mixto en transferencia", _plata(resumen["mixto_transferencia"]))]
+    filas += [ft.Divider(height=8, color=BORDE), _renglon(f"Pedidos web ({web['cantidad']})", _plata(web["total"])),
+              _renglon("   Cobrado en efectivo", _plata(web["efectivo"])),
+              _renglon(f"Anuladas ({anuladas['cantidad']})", _plata(anuladas["total"])),
+              _renglon(f"Devoluciones ({dev['cantidad']})", _plata(dev["efectivo"])), ft.Divider(height=8, color=BORDE),
+              _renglon("Esperado en caja", _plata(resumen["esperado_efectivo"]), True)]
+    contado = resumen.get("contado")
+    filas.append(_renglon("Contado", "Sin conteo" if contado is None else _plata(contado), True))
+    return filas
+
+
+def resumen_cierre(pagina, resumen: dict, turno: dict):
+    """Diálogo con el cierre ya hecho: la diferencia en grande (verde si cuadra, roja si falta, ámbar si sobra)."""
+    diferencia = resumen.get("diferencia")
+    if diferencia is None:
+        color, estado, valor = TINTA_SUAVE, "Cerrada sin conteo", "—"
+    elif not diferencia:
+        color, estado, valor = COLOR_COBRAR, "La caja cuadra", "$0"
+    else:
+        color, estado, valor = (COLOR_PENDIENTE, "Sobra efectivo", _plata(diferencia, True)) if diferencia > 0 else (
+            COLOR_BORRAR, "Falta efectivo", _plata(diferencia))
+
     def cerrar(e=None):
         dialogo.open = False
         pagina.update()
@@ -100,13 +145,15 @@ def resumen_cierre(pagina, lineas: list[str], diferencia: float | None):
         if e.key in ("Escape", "Enter"):
             cerrar()
 
-    textos = [ft.Text(l, font_family="Consolas", size=13,
-                      color=ft.Colors.RED if l.startswith("Diferencia") and diferencia else None,
-                      weight=ft.FontWeight.BOLD if l.startswith("Diferencia") else None) for l in lineas]
-    dialogo = ft.AlertDialog(modal=True, title=ft.Text("Caja cerrada", weight="bold"),
-                             content=ft.Column(textos, spacing=0, tight=True, scroll=ft.ScrollMode.AUTO, width=320,
-                                               height=min(520, 21 * len(textos))),
-                             actions=[ft.Button("Cerrar [Enter]", on_click=cerrar)])
+    cuerpo = ft.Column([
+        ft.Container(ft.Column([ft.Text("Diferencia", size=13, color=TINTA_SUAVE),
+                                ft.Text(valor, size=44, weight=ft.FontWeight.BOLD, color=color),
+                                ft.Text(estado, size=15, weight=ft.FontWeight.W_600, color=color)],
+                               spacing=0, horizontal_alignment=ft.CrossAxisAlignment.CENTER),
+                     alignment=ft.Alignment.CENTER, padding=ft.Padding.symmetric(vertical=8)),
+        ft.Column(detalle_cierre(resumen), spacing=6, scroll=ft.ScrollMode.AUTO, height=330)], spacing=8)
+    dialogo = _dialogo(f"Caja cerrada · turno #{turno.get('id_turno', '-')}", cuerpo,
+                       [boton_principal("Cerrar (Enter)", ft.Icons.CHECK, cerrar)], ft.Icons.LOCK_OUTLINE, color, ancho=420)
     dialogo.al_teclado = teclado
     _mostrar(pagina, dialogo)
 
@@ -139,8 +186,7 @@ def cerrar_caja(contexto, turno: dict, cajero: dict, al_terminar: Callable[[], N
             aviso(pagina, "No se pudo cerrar la caja. El turno sigue abierto.", "error")
             return
         try:
-            lineas = generarFactura.texto_cierre(r, cajero, turno)
-            resumen_cierre(pagina, lineas, r["diferencia"])
+            resumen_cierre(pagina, r, turno)
         except Exception as err:
             print(f"Error al mostrar el cierre: {err}")
         imprimir_cierre(pagina, r, cajero, turno)

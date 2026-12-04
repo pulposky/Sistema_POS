@@ -54,7 +54,7 @@ assert respuestas == [False] and len(anotadas) == 1
 # --- test_pedir_motivo_minimo_5 ---
 res = []
 m = autorizar.pedir_motivo(pag, "Motivo", res.append)
-campo, boton = m.content.controls[-1], m.actions[1]
+campo, boton = m.content.content.controls[-1], m.actions[1]
 assert m.scrollable is True  # M9: el contenido largo hace scroll
 assert boton.disabled is True
 campo.value = " a b c d  "  # 4 letras con espacios

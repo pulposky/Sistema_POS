@@ -6,6 +6,19 @@ import sys
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'App'))
 import flet as ft
 import views.remision as vista
+
+
+def _por_data(control, etiqueta):
+    """Control de la pantalla marcado con data=etiqueta (tabla, pestanas, encabezado)."""
+    if getattr(control, "data", None) == etiqueta:
+        return control
+    hijos = list(getattr(control, "controls", None) or [])
+    if getattr(control, "content", None) is not None:
+        hijos.append(control.content)
+    for hijo in hijos:
+        if (hallado := _por_data(hijo, etiqueta)) is not None:
+            return hallado
+
 from controllers import remisionController as rc
 from ui.shell import Contexto
 
@@ -33,10 +46,9 @@ pag = Pagina()
 admin = {"nombre": "Caja", "usuario": "c", "id_usuario": 1, "rol": "Administrador"}
 sec = vista.remision(Contexto(pag, admin, lambda *a, **k: None, None))
 tecla = lambda k, **m: sec.al_teclado(type("T", (), dict(key=k, **m))())
-izq = sec.contenido.controls[0]
-encabezado = izq.controls[0].controls[0]
-pestanas = izq.controls[2]
-tabla = izq.controls[3].content.controls[0].controls[0]
+encabezado = _por_data(sec.contenido, "encabezado")
+pestanas = _por_data(sec.contenido, "pestanas")
+tabla = _por_data(sec.contenido, "tabla")
 avisos = lambda: [c.content.value for c in pag.overlay if isinstance(c, ft.SnackBar)]
 dialogo = lambda: [d for d in pag.overlay if isinstance(d, ft.AlertDialog)][-1]
 cerrar_dialogos = lambda: [setattr(d, "open", False) for d in pag.overlay if isinstance(d, ft.AlertDialog)]
@@ -55,7 +67,7 @@ pestanas.controls[1].on_click(None)
 assert len(tabla.rows) == 1
 
 # nan/inf rechazados; Enter aplica; sin Enter no
-cantidad = lambda: tabla.rows[0].cells[2].content
+cantidad = lambda: tabla.rows[0].cells[1].content.controls[1]
 for malo in ("nan", "inf"):
     cantidad().value = malo; cantidad().on_submit(None)
     assert "no válida" in avisos()[-1]
@@ -90,7 +102,7 @@ assert not tabla.rows and "no se pudo generar el PDF" in avisos()[-1]
 
 # Consultar: solo lectura, F4 vuelve, un facturador no anula
 tecla("F3")
-assert tecla("F6") and "Remisión #0007" in encabezado.value and isinstance(tabla.rows[0].cells[2].content, ft.Text)
+assert tecla("F6") and "Remisión #0007" in encabezado.value and isinstance(tabla.rows[0].cells[1].content, ft.Text)
 n = len(pag.overlay); tecla("F3"); assert len(pag.overlay) == n + 1 and "consultando" in avisos()[-1]
 assert tecla("F4") and encabezado.value == "Remisión nueva" and len(tabla.rows) == 1
 # I5: anular pasa por exigir("anular_editar", motivo=True) y por anular_documento (con su bitácora)

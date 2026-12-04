@@ -14,13 +14,15 @@ Esc cierra los diálogos abiertos desde la carcasa (ui/shell.py).
 Atajos (sin modificadores): F3 agrega producto, F9 guarda la entrada.
 """
 
-from datetime import date
+from datetime import date, datetime
 import flet as ft
 
 from controllers import entradasController
 from utils.buscarProducto import buscar_producto_view
-from ui.componentes import aviso, boton_accion
+from ui.componentes import aviso, boton_icono, boton_principal, tabla as tabla_base, vacio
 from ui.shell import Seccion, Contexto
+from ui.tema import COLOR_COBRAR, TINTA, TINTA_SUAVE
+from views import documento as doc_ui
 
 
 def entradas_view(contexto: Contexto) -> Seccion:
@@ -31,26 +33,32 @@ def entradas_view(contexto: Contexto) -> Seccion:
     # Lista en memoria de los productos que se van agregando a la entrada
     productos = []
 
-    # Campo de fecha con valor por defecto: fecha de hoy en formato ISO (AAAA-MM-DD)
-    campo_fecha = ft.TextField(
-        label="Fecha (AAAA-MM-DD)", value=date.today().isoformat(), width=180
-    )
+    # Fecha en formato ISO (AAAA-MM-DD): se escribe o se elige en el calendario
+    campo_fecha = ft.TextField(label="Fecha", hint_text="AAAA-MM-DD", value=date.today().isoformat(), width=180,
+                               prefix_icon=ft.Icons.EVENT)
 
-    # Campo de observación: multilinea para describir el motivo de la entrada
-    campo_observacion = ft.TextField(
-        label="Observación o motivo", multiline=True, min_lines=2, width=500
-    )
+    def elegir_fecha(_=None):
+        def fijar(e):
+            campo_fecha.value = e.control.value.date().isoformat()
+            pagina.update()
+        try:
+            actual = date.fromisoformat((campo_fecha.value or "").strip())
+        except ValueError:
+            actual = date.today()
+        calendario = ft.DatePicker(value=datetime(actual.year, actual.month, actual.day),
+                                   first_date=datetime(2000, 1, 1), last_date=datetime(2100, 12, 31), on_change=fijar)
+        pagina.overlay.append(calendario)
+        calendario.open = True
+        pagina.update()
+
+    # Observación: el motivo de la entrada
+    campo_observacion = ft.TextField(label="Observación o motivo", multiline=True, min_lines=2, max_lines=3,
+                                     expand=True)
 
     # Tabla que muestra los productos agregados a la entrada
-    tabla = ft.DataTable(
-        columns=[
-            ft.DataColumn(ft.Text("Producto")),
-            ft.DataColumn(ft.Text("Unidad")),
-            ft.DataColumn(ft.Text("Cantidad")),
-            ft.DataColumn(ft.Text("Acción")),
-        ],
-        rows=[],
-    )
+    tabla = tabla_base("Producto", "Unidad", "Cantidad", "", numericas=("Cantidad",), data="tabla")
+    sin_lineas = vacio(ft.Icons.INVENTORY_2_OUTLINED, "La entrada está vacía",
+                       "Presiona F3 para buscar los productos que llegaron.")
 
     def mostrar_mensaje(texto, error=True):
         """Avisa con un SnackBar de error o de éxito."""
@@ -63,10 +71,11 @@ def entradas_view(contexto: Contexto) -> Seccion:
         (con evento on_change para validar) y botón de eliminar.
         """
         tabla.rows.clear()
+        sin_lineas.visible = not productos
+        texto_cuenta.value = f"{len(productos)} productos"
         for indice, producto in enumerate(productos):
-            # Campo de cantidad editable con alineación a la derecha
             campo_cantidad = ft.TextField(
-                value=str(producto["cantidad"]), width=100, text_align=ft.TextAlign.RIGHT
+                value=str(producto["cantidad"]), width=72, text_align=ft.TextAlign.CENTER, dense=True
             )
 
             def cambiar_cantidad(event, idx=indice, campo=campo_cantidad):
@@ -88,21 +97,24 @@ def entradas_view(contexto: Contexto) -> Seccion:
             # Asigno el handler de cambio al campo de cantidad
             campo_cantidad.on_change = cambiar_cantidad
 
-            # Agrego la fila a la tabla
+            def paso(delta, idx=indice):
+                nueva = float(productos[idx]["cantidad"]) + delta
+                if nueva > 0:
+                    cambiar_cantidad(None, idx, ft.TextField(value=f"{nueva:g}"))
+                    redibujar_tabla()
+
             tabla.rows.append(
                 ft.DataRow(
                     cells=[
-                        ft.DataCell(ft.Text(producto.get("nombre", "Sin nombre"))),
-                        ft.DataCell(ft.Text(producto.get("unidad", "UND"))),
-                        ft.DataCell(campo_cantidad),
-                        ft.DataCell(
-                            ft.IconButton(
-                                icon=ft.Icons.DELETE_OUTLINE,
-                                tooltip="Quitar producto",
-                                # Se usa default argument (idx=indice) para capturar el índice correcto
-                                on_click=lambda _, idx=indice: quitar_producto(idx),
-                            )
-                        ),
+                        doc_ui.celda_producto(producto.get("nombre", "Sin nombre"),
+                                              str(producto.get("codigo") or producto.get("id", "-"))),
+                        ft.DataCell(ft.Text(producto.get("unidad", "UND"), size=14, color=TINTA_SUAVE)),
+                        ft.DataCell(ft.Row([
+                            boton_icono(ft.Icons.REMOVE, "Una menos", lambda p=paso: p(-1), TINTA),
+                            campo_cantidad,
+                            boton_icono(ft.Icons.ADD, "Una más", lambda p=paso: p(1), TINTA)],
+                            spacing=0, tight=True)),
+                        doc_ui.celda_quitar(lambda idx=indice: quitar_producto(idx)),
                     ]
                 )
             )
@@ -171,15 +183,22 @@ def entradas_view(contexto: Contexto) -> Seccion:
         accion()
         return True
 
-    contenido = ft.Container(expand=True, padding=20, content=ft.Column([
-        ft.Text("Entradas de inventario", size=17, weight="bold"),
-        ft.Text("Las entradas suman stock; no modifican precio ni costo."),
-        ft.Row([campo_fecha, campo_observacion], vertical_alignment=ft.CrossAxisAlignment.START),
-        ft.Row([boton_accion("Agregar producto", ft.Icons.ADD, abrir_busqueda, "F3"),
-                boton_accion("Guardar entrada", ft.Icons.SAVE, guardar_entrada, "F9", "cobrar")],
-               wrap=True, spacing=10),
-        ft.Container(content=ft.Row([tabla], scroll=ft.ScrollMode.AUTO), expand=True, alignment=ft.Alignment.TOP_CENTER,
-                     padding=10, border=ft.Border.all(1, ft.Colors.GREY_300), border_radius=10),
+    texto_cuenta = ft.Text("0 productos", size=14, color=TINTA_SUAVE)
+    cabecera = ft.Row([
+        ft.Column([ft.Text("Entradas de inventario", size=22, weight=ft.FontWeight.BOLD, color=TINTA),
+                   ft.Text("Las entradas suman stock; no modifican precio ni costo.", size=13, color=TINTA_SUAVE)],
+                  spacing=2, expand=True),
+        boton_principal("Guardar entrada (F9)", ft.Icons.SAVE_OUTLINED, guardar_entrada, COLOR_COBRAR, height=48),
+    ], vertical_alignment=ft.CrossAxisAlignment.START)
+    datos = doc_ui.panel_datos(ft.Row([campo_fecha, boton_icono(ft.Icons.CALENDAR_MONTH, "Elegir en el calendario",
+                                                                elegir_fecha, TINTA), campo_observacion],
+                                      vertical_alignment=ft.CrossAxisAlignment.START, spacing=8))
+    contenido = ft.Container(expand=True, content=ft.Column([
+        cabecera,
+        datos,
+        ft.Row([doc_ui.boton_tecla("Agregar producto", ft.Icons.ADD, abrir_busqueda, "F3"), texto_cuenta],
+               spacing=16, vertical_alignment=ft.CrossAxisAlignment.CENTER),
+        doc_ui.marco_lineas(tabla, sin_lineas),
     ], expand=True, spacing=12))
 
     return Seccion(contenido=contenido, al_teclado=teclado)

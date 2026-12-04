@@ -8,7 +8,8 @@ from xml.sax.saxutils import escape
 import win32print
 
 from utils import impresora
-from utils.marca import datos_negocio
+from utils.impresora import MARCA_GRANDE
+from utils.marca import datos_negocio, lineas_contacto
 from reportlab.lib import colors
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.lib.units import mm
@@ -280,6 +281,13 @@ def _centrar_ticket(texto, ancho=COLUMNAS_TERMICA):
     return str(texto).center(ancho)
 
 
+def _a_numero(valor):
+    try:
+        return float(valor)
+    except (TypeError, ValueError):
+        return 0.0
+
+
 def _pie_ticket(diseno, es_venta):
     """Párrafos del final del ticket: el mensaje y las líneas que escribió el administrador."""
     mensaje = diseno["mensaje"] if es_venta else "Documento de remisión"
@@ -308,6 +316,7 @@ def _crear_texto_ticket(
     envio=0,
     descuento=0,
     diseno=None,
+    marcas=False,
 ):
     """
     Construye el texto completo del ticket térmico línea por línea.
@@ -340,11 +349,11 @@ def _crear_texto_ticket(
     Retorna:
         str: Texto completo del ticket con saltos de línea \r\n.
     """
-    diseno = diseno or impresora.diseno()
-    ancho = impresora.columnas(diseno["papel"])
-    linea = "-" * ancho
+    diseno = impresora.normalizar(diseno or impresora.diseno())  # a medias o con valores raros: se completa
+    ancho = impresora.columnas(diseno["papel"], diseno["letra"])
+    linea = {"guion": "-", "igual": "=", "punto": ".", "espacio": ""}[diseno["separador"]] * ancho
 
-    def envolver(texto):
+    def envolver(texto, ancho=ancho):
         return _envolver(texto, ancho)
 
     def campo(etiqueta, valor):
@@ -353,105 +362,130 @@ def _crear_texto_ticket(
     def dinero(etiqueta, valor):
         return _dinero_ticket(etiqueta, valor, ancho)
 
-    def centrar(texto):
-        return _centrar_ticket(texto, ancho)
+    def alinear(texto, ancho=ancho):
+        t = str(texto)
+        return {"centro": t.center(ancho).rstrip(), "izquierda": t, "derecha": t.rjust(ancho)}[diseno["alinear"]]
 
     negocio = datos_negocio()
-    lineas = [
-        centrar(titulo_documento),
-    ]
+    titulo = diseno["titulo"].strip() if mostrar_precios and etiqueta_documento == "Factura" else ""
+    lineas = [alinear(titulo or titulo_documento)]
     if es_copia:
-        lineas.append(centrar("COPIA"))
-    for dato in (negocio["nombre"], diseno["nit"] and negocio["nit"] and f"NIT {negocio['nit']}",
-                 diseno["direccion"] and negocio["direccion"], diseno["telefono"] and negocio["telefono"]):
+        lineas.append(alinear("COPIA"))
+    if diseno["nombre_grande"]:  # el doble de ancho: caben la mitad de letras y se centra en esa mitad
+        lineas.extend((MARCA_GRANDE if marcas else "") + alinear(l, ancho // 2) for l in envolver(negocio["nombre"], ancho // 2))
+    else:
+        lineas.extend(alinear(l) for l in envolver(negocio["nombre"]))
+    extra = [l for l in diseno["encabezado"].splitlines() if l.strip()]
+    for dato in (diseno["eslogan"] and negocio["eslogan"], *extra,
+                 diseno["nit"] and negocio["nit"] and f"NIT {negocio['nit']}",
+                 diseno["direccion"] and negocio["direccion"], diseno["ciudad"] and negocio["ciudad"],
+                 diseno["telefono"] and negocio["telefono"],
+                 diseno["whatsapp"] and negocio["whatsapp"] and f"WhatsApp {negocio['whatsapp']}",
+                 diseno["correo"] and negocio["correo"], diseno["red"] and negocio["red"]):
         if dato:
-            lineas.extend(centrar(l) for l in envolver(dato))
-    lineas.append(linea)
+            lineas.extend(alinear(l) for l in envolver(dato))
 
-    # --- Encabezado: datos del documento ---
-    lineas.extend(campo(etiqueta_documento, f"{id_factura:04d}"))
-    lineas.extend(campo("Fecha", fecha_actual))
+    # --- Bloques: cada uno con su contenido; el orden y los separadores se arman al final ---
+    venta = []
+    if diseno["numero"]:
+        venta.extend(campo(etiqueta_documento, f"{id_factura:04d}"))
+    if diseno["fecha"]:
+        venta.extend(campo("Fecha", fecha_actual))
     if diseno["cliente"]:
-        lineas.extend(campo("Cliente", nombre_cliente))
-        lineas.extend(campo("Documento", doc_cliente))
+        venta.extend(campo("Cliente", nombre_cliente))
+        if diseno["doc_cliente"]:
+            venta.extend(campo("Documento", doc_cliente))
     if diseno["cajero"]:
-        lineas.extend(campo("Atendido por", nombre_usuario))
-
-    # --- Método de pago ---
+        venta.extend(campo("Atendido por", nombre_usuario))
     if mostrar_precios:
-        lineas.extend(campo("Pago", metodo_pago_txt))
+        if diseno["metodo"]:
+            venta.extend(campo("Pago", metodo_pago_txt))
     elif metodo_pago_txt != "-":
-        # En remisiones se muestra "Motivo" en vez de "Pago"
-        lineas.extend(campo("Motivo", metodo_pago_txt))
-
-    # Si es pago mixto, muestro el desglose de efectivo y transferencia
+        venta.extend(campo("Motivo", metodo_pago_txt))  # en remisiones se muestra "Motivo" en vez de "Pago"
     if mostrar_precios and es_mixto:
-        lineas.extend(dinero("Efectivo:", efectivo or 0))
-        lineas.extend(dinero("Transferencia:", transferencia or 0))
+        venta.extend(dinero("Efectivo:", efectivo or 0))
+        venta.extend(dinero("Transferencia:", transferencia or 0))
 
-    # --- Lista de productos ---
-    lineas.extend([linea, "PRODUCTOS"])
-
+    articulos = []
     for p in productos:
         nombre = str(p.get("nombre", "-"))
         cantidad = p.get("cantidad", 1)
         unidad = str(p.get("unidad", "UND"))
-        precio = p.get("precio", 0)
-        subtotal = p.get("subtotal", 0)
-
-        lineas.append("")
-        # Nombre del producto con su código
-        lineas.extend(envolver(f"{nombre} Cod: {p.get('id', '-')}" if diseno["codigo"] else nombre))
-
-        if mostrar_precios:
-            # Línea con cantidad x precio = subtotal
-            cantidad_linea = f"{_cantidad_texto(cantidad)} {unidad} x {_moneda(precio)} = {_moneda(subtotal)}"
-            lineas.extend(envolver(cantidad_linea))
+        if diseno["codigo"]:
+            nombre = f"{nombre} Cod: {p.get('id', '-')}"
+        articulos.extend([""] * diseno["espacio_prod"])
+        if diseno["compacto"]:  # una línea: cantidad y nombre a la izquierda, importe a la derecha
+            importe = _moneda(p.get("subtotal", 0)) if mostrar_precios else ""
+            izquierda = envolver(f"{_cantidad_texto(cantidad)} {unidad} {nombre}", max(ancho - len(importe) - 1, 8))
+            if importe and len(izquierda[0]) + len(importe) < ancho:
+                articulos.append(izquierda[0].ljust(ancho - len(importe)) + importe)
+                articulos.extend(izquierda[1:])
+            else:  # el importe no cabe junto al nombre: va solo, a la derecha
+                articulos.extend(izquierda)
+                articulos.extend([importe.rjust(ancho)] if importe else [])
         else:
-            # En remisiones solo muestro la cantidad
-            lineas.extend(campo("Cantidad", f"{_cantidad_texto(cantidad)} {unidad}"))
+            articulos.extend(envolver(nombre))
+            if mostrar_precios:  # cantidad x precio = subtotal
+                articulos.extend(envolver(f"{_cantidad_texto(cantidad)} {unidad} x {_moneda(p.get('precio', 0))} = {_moneda(p.get('subtotal', 0))}"))
+            else:
+                articulos.extend(campo("Cantidad", f"{_cantidad_texto(cantidad)} {unidad}"))  # remisión: solo la cantidad
+    productos_txt = ["PRODUCTOS", *articulos]
+    if diseno["articulos"]:
+        unidades = sum(_a_numero(p.get("cantidad")) for p in productos)
+        productos_txt.extend(["", *campo("Artículos", _cantidad_texto(unidades))])
 
-    # --- Notas ---
-    if notas:
-        lineas.extend([linea, "NOTAS"])
+    notas_txt = []
+    if notas and diseno["notas"]:
+        notas_txt = ["NOTAS"]
         for parrafo in str(notas).strip().splitlines():
-            lineas.extend(envolver(parrafo))
+            notas_txt.extend(envolver(parrafo))
 
-    # --- Totales (solo en ventas) ---
+    totales = []
     if mostrar_precios:
-        subtotal_calc = sum(p.get("subtotal", 0) for p in productos)
-        lineas.extend([linea])
-        lineas.extend(dinero("Subtotal:", subtotal_calc))
-        lineas.extend(dinero("Descuento:", descuento))
+        if diseno["subtotal"]:
+            totales.extend(dinero("Subtotal:", sum(p.get("subtotal", 0) for p in productos)))
+        if diseno["descuento"]:
+            totales.extend(dinero("Descuento:", descuento))
         if envio > 0:
-            lineas.extend(dinero("Envío:", envio))
-        lineas.extend(dinero("TOTAL:", total))
+            totales.extend(dinero("Envío:", envio))
+        totales.extend(dinero("TOTAL:", total))
+        if es_mixto:  # desglose de pago mixto en la sección de totales
+            totales.extend(dinero("Efectivo:", efectivo or 0))
+            totales.extend(dinero("Transferencia:", transferencia or 0))
+        if diseno["recibido"]:
+            totales.extend(dinero("Recibido:", dinero_recibido))
+        if diseno["cambio"]:
+            totales.extend(dinero("Cambio:", cambio))
 
-        # Desglose de pago mixto en la sección de totales
-        if es_mixto:
-            lineas.extend(dinero("Efectivo:", efectivo or 0))
-            lineas.extend(dinero("Transferencia:", transferencia or 0))
-
-        lineas.extend(dinero("Recibido:", dinero_recibido))
-        lineas.extend(dinero("Cambio:", cambio))
+    bloques = {"venta": venta, "productos": productos_txt, "notas": notas_txt, "totales": totales}
+    lineas.append(linea)
+    for i, nombre_bloque in enumerate([b for b in diseno["orden"].split(",") if bloques[b]]):
+        if i:
+            lineas.append(linea)
+        lineas.extend(bloques[nombre_bloque])
 
     # --- Pie de página (Admin > Impresión) ---
     lineas.append(linea)
     for parrafo in _pie_ticket(diseno, mostrar_precios):
-        lineas.extend(centrar(l) for l in envolver(parrafo))
-    lineas.extend(["", "", ""])
+        lineas.extend(l.center(ancho).rstrip() for l in envolver(parrafo))
+    lineas.extend([""] * diseno["lineas_fin"])
 
     return "\r\n".join(lineas)
 
 
-def imprimir_ticket_termico(texto_ticket, nombre_impresora=None, con_logo=True):
+def _en_efectivo(metodo, es_mixto, efectivo) -> bool:
+    """True si la venta entra plata a la caja en efectivo (para abrir el cajón)."""
+    return "efectivo" in str(metodo).lower() or (es_mixto and _a_numero(efectivo) > 0)
+
+
+def imprimir_ticket_termico(texto_ticket, nombre_impresora=None, con_logo=True, abrir_cajon=False):
     """
     Imprime el ticket en la impresora elegida en Admin > Impresión para este computador
     (o en una XPrinter, si no se ha elegido). True si salió; nunca lanza.
     """
     try:
         nombre = nombre_impresora or impresora.de_este_equipo()[0] or _buscar_impresora_xprinter()
-        return impresora.imprimir(texto_ticket, nombre, impresora.diseno(), con_logo)
+        return impresora.imprimir(texto_ticket, nombre, impresora.diseno(), con_logo, abrir_cajon=abrir_cajon)
     except Exception as err:
         print(f"No se pudo imprimir el ticket: {err}")
         return False
@@ -559,8 +593,9 @@ def imprimir_factura_datos(
         notas=notas,
         envio=envio,
         descuento=descuento,
+        marcas=True,
     )
-    return imprimir_ticket_termico(texto_ticket, nombre_impresora)
+    return imprimir_ticket_termico(texto_ticket, nombre_impresora, abrir_cajon=_en_efectivo(metodo_pago_txt, es_mixto, efectivo))
 
 
 def generar_factura_pdf(
@@ -687,8 +722,9 @@ def generar_factura_pdf(
         # Título del documento y nombre del sistema
         elementos.append(Paragraph(titulo_documento, estilo_titulo))
         elementos.append(Paragraph(escape(negocio["nombre"]), estilo_centro))
-        detalle = " · ".join(d for d in (negocio["nit"] and f"NIT {negocio['nit']}", negocio["direccion"], negocio["telefono"]) if d)
-        if detalle:
+        if negocio["eslogan"]:
+            elementos.append(Paragraph(escape(negocio["eslogan"]), estilo_centro))
+        for detalle in lineas_contacto(negocio):
             elementos.append(Paragraph(escape(detalle), estilo_centro))
         elementos.append(Paragraph(LINEA_TICKET, estilo_centro))
 
@@ -854,9 +890,10 @@ def generar_factura_pdf(
                 notas=notas,
                 envio=envio,
                 descuento=descuento,
+                marcas=True,
             )
             # Si la impresión térmica falla, abro el PDF en el visor
-            if not imprimir_ticket_termico(texto_ticket):
+            if not imprimir_ticket_termico(texto_ticket, abrir_cajon=_en_efectivo(metodo_pago_txt, es_mixto, efectivo)):
                 _abrir_archivo(ruta_pdf)
 
         return ruta_pdf

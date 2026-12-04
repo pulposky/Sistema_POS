@@ -4,9 +4,9 @@ import flet as ft
 from controllers import ventasController as ventas_controller
 from database.bd import conectar
 from models import bitacoraModel
-from models.adminModel import UMBRAL_STOCK_BAJO
+from models.adminModel import umbral_stock_bajo
 from models.ventasModel import actualizar_producto, buscar_candidatos, listar_categorias, obtener_presentaciones
-from ui.componentes import boton_accion, etiqueta, panel, vacio
+from ui.componentes import atajo, boton_accion, etiqueta, panel, vacio
 from ui.tema import AZUL, BORDE, COLOR_BORRAR, COLOR_PENDIENTE, FONDO, RADIO, RADIO_PANEL, TINTA, TINTA_SUAVE
 from utils.montos import leer_cantidad, leer_monto
 from utils.notificaciones import mostrar_notificacion
@@ -62,16 +62,7 @@ def _aviso_stock(producto) -> list[ft.Control]:
     stock = float(producto.get('stock') or 0)
     if stock <= 0:
         return [etiqueta("Agotado", ft.Colors.WHITE, COLOR_BORRAR)]
-    return [etiqueta("Bajo", TINTA, COLOR_PENDIENTE)] if stock <= UMBRAL_STOCK_BAJO else []
-
-
-def _atajo(tecla: str, accion: str) -> ft.Control:
-    return ft.Row([
-        ft.Container(ft.Text(tecla, size=12, weight=ft.FontWeight.BOLD, color=TINTA), bgcolor=ft.Colors.WHITE,
-                     padding=ft.Padding.symmetric(horizontal=8, vertical=2), border=ft.Border.all(1, BORDE),
-                     border_radius=4),
-        ft.Text(accion, size=13, color=TINTA_SUAVE),
-    ], spacing=8, tight=True)
+    return [etiqueta("Bajo", TINTA, COLOR_PENDIENTE)] if stock <= umbral_stock_bajo() else []
 
 
 def _texto_suficiente(texto: str) -> bool:
@@ -274,7 +265,7 @@ def buscar_producto_view(pagina: ft.Page, agregar_producto_a_tabla, mostrar_prec
             atajos = [("Enter", "Agregar"), ("↑ ↓", "Cantidad"), ("F3", "Volver a la búsqueda")]
             if len(presentaciones) > 1:
                 atajos.insert(2, ("F2", "Presentación"))
-        barra_atajos.controls = [_atajo(*a) for a in atajos + [("Esc", "Cerrar")]]
+        barra_atajos.controls = [atajo(*a) for a in atajos + [("Esc", "Cerrar")]]
 
     def programar_busqueda():
         """Busca 250 ms después de la última tecla, cancelando la búsqueda pendiente."""

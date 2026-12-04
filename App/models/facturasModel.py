@@ -111,7 +111,7 @@ def obtener_documentos():
 
         # ========== VENTAS ==========
         # Consulta todas las ventas con sus campos principales
-        cursor.execute("SELECT id_venta, fecha, total, id_cliente, id_usuario, notas FROM venta")
+        cursor.execute("SELECT id_venta, fecha, estado, total, id_cliente, id_usuario, notas FROM venta")
         ventas = cursor.fetchall()
 
         # Para cada venta, se consultan los productos asociados
@@ -135,6 +135,7 @@ def obtener_documentos():
                 'tipo':      'VENTA',
                 'numero':    venta['id_venta'],
                 'fecha':     venta['fecha'],
+                'estado':    venta['estado'],
                 'tercero':   clientes.get(venta['id_cliente'], '-'),
                 'usuario':   usuarios.get(venta['id_usuario'], '-'),
                 'total':     venta['total'],
@@ -144,7 +145,7 @@ def obtener_documentos():
 
         # ========== COMPRAS ==========
         # Consulta todas las compras con sus campos principales
-        cursor.execute("SELECT id_compra, fecha, total, id_proveedor, id_usuario FROM compras")
+        cursor.execute("SELECT id_compra, fecha, estado, total, id_proveedor, id_usuario FROM compras")
         compras = cursor.fetchall()
 
         # Para cada compra, se consultan los productos asociados
@@ -167,6 +168,7 @@ def obtener_documentos():
                 'tipo':      'COMPRA',
                 'numero':    compra['id_compra'],
                 'fecha':     compra['fecha'],
+                'estado':    compra['estado'],
                 'tercero':   proveedores.get(compra['id_proveedor'], '-'),
                 'usuario':   usuarios.get(compra['id_usuario'], '-'),
                 'total':     compra['total'],
@@ -177,7 +179,7 @@ def obtener_documentos():
         # ========== REMISIONES ==========
         # Consulta todas las remisiones con sus campos principales
         # Las remisiones no tienen campo 'total' en la tabla base
-        cursor.execute("SELECT id_remision, fecha, id_cliente, id_usuario FROM remision")
+        cursor.execute("SELECT id_remision, fecha, estado, id_cliente, id_usuario FROM remision")
         remisiones = cursor.fetchall()
 
         # Para cada remisión, se consultan los productos asociados
@@ -201,6 +203,7 @@ def obtener_documentos():
                 'tipo':      'REMISION',
                 'numero':    remision['id_remision'],
                 'fecha':     remision['fecha'],
+                'estado':    remision['estado'],
                 'tercero':   clientes.get(remision['id_cliente'], '-'),
                 'usuario':   usuarios.get(remision['id_usuario'], '-'),
                 'total':     0,
@@ -318,6 +321,7 @@ def obtener_ventas_detalladas():
                 'tipo':            'VENTA DETALLADA',
                 'numero':          r['id_venta'],
                 'fecha':           r['fecha'],
+                'estado':    r['estado'],
                 'tercero':         clientes.get(r['id_cliente'], '-'),
                 'usuario':         usuarios.get(r['id_usuario'], '-'),
                 'producto':        r['producto'],

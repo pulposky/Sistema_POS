@@ -131,6 +131,19 @@ confirmar_real = vc.confirmar_factura
 # ---------------- Pantalla Vender con página falsa (sin BD ni impresora) ----------------
 import flet as ft
 import views.vender as vista
+
+
+def _por_data(control, etiqueta):
+    """Control de la pantalla marcado con data=etiqueta (tabla, pestanas, buscador, encabezado)."""
+    if getattr(control, "data", None) == etiqueta:
+        return control
+    hijos = list(getattr(control, "controls", None) or [])
+    if getattr(control, "content", None) is not None:
+        hijos.append(control.content)
+    for hijo in hijos:
+        if (hallado := _por_data(hijo, etiqueta)) is not None:
+            return hallado
+
 from ui.shell import Contexto
 
 
@@ -156,10 +169,10 @@ vc.confirmar_factura = lambda **kw: guardadas.append(kw) or {"id_factura": len(g
 pag = Pagina()
 sec = vista.vender(Contexto(pag, {"nombre": "Caja", "usuario": "c", "id_usuario": 1}, lambda *a, **k: None, None))
 tecla = lambda k, **mods: sec.al_teclado(type("T", (), dict(key=k, **mods))())
-buscador = sec.contenido.controls[0].controls[0].controls[0]
-tabla = sec.contenido.controls[0].controls[3].content.controls[0].controls[0]
+buscador = _por_data(sec.contenido, "buscador")
+tabla = _por_data(sec.contenido, "tabla")
 avisos = lambda: [c.content.value for c in pag.overlay if isinstance(c, ft.SnackBar)]
-campo_cantidad = lambda: tabla.rows[0].cells[2].content
+campo_cantidad = lambda: tabla.rows[0].cells[1].content.controls[1]
 
 buscador.value = "770"; buscador.on_submit(None)
 assert sec.puede_salir() == "Tienes una venta sin cobrar."
@@ -187,15 +200,15 @@ assert len(guardadas) == 1 and guardadas[0]["productos"][0]["cantidad"] == 1 and
 
 # nan/inf en cantidad o descuento: rechazados
 buscador.value = "770"; buscador.on_submit(None)
-for celda in (2, 5):
+for celda in (campo_cantidad, lambda: tabla.rows[0].cells[4].content):
     for malo in ("nan", "inf"):
-        c = tabla.rows[0].cells[celda].content
+        c = celda()
         c.value = malo; c.on_submit(None)
         assert "no válido" in avisos()[-1]
-assert tabla.rows[0].cells[6].content.value == "$1,000.00"
+assert tabla.rows[0].cells[5].content.value == "$1,000.00"
 # Enter sí aplica
 campo_cantidad().value = "3"; campo_cantidad().on_submit(None)
-assert tabla.rows[0].cells[6].content.value == "$3,000.00"
+assert tabla.rows[0].cells[5].content.value == "$3,000.00"
 
 # La BD falla al cobrar: aviso y la venta sigue abierta, se puede volver a cobrar
 def bd_caida(**kw):
@@ -244,12 +257,12 @@ _Espera = vista.DocumentosEnEspera
 vista.DocumentosEnEspera = lambda *a: _creadas.append(_Espera(*a)) or _creadas[-1]
 sec2 = vista.vender(Contexto(pag2, cajero, lambda *a, **k: None, None, exigir=exigir_falso))
 vista_espera = lambda: _creadas[-1]
-tabla2 = sec2.contenido.controls[0].controls[3].content.controls[0].controls[0]
-buscador2 = sec2.contenido.controls[0].controls[0].controls[0]
+tabla2 = _por_data(sec2.contenido, "tabla")
+buscador2 = _por_data(sec2.contenido, "buscador")
 buscador2.value = "880"; buscador2.on_submit(None)
 linea2 = lambda: tabla2.rows[0]
-cant2 = lambda: tabla2.rows[0].cells[2].content
-desc2 = lambda: tabla2.rows[0].cells[5].content
+cant2 = lambda: tabla2.rows[0].cells[1].content.controls[1]
+desc2 = lambda: tabla2.rows[0].cells[4].content
 def poner(campo, valor):
     campo.value = valor; campo.on_submit(None)
 def linea_actual():
@@ -273,7 +286,7 @@ assert pedidos == [] and "sin_stock_autorizado" not in l and "unidades_autorizad
 
 # test_cambio_presentacion_repide: 1 caja x10 = 10 unidades > 5; cancelado, no cambia
 respuesta["acepta"] = False
-presentacion = lambda: tabla2.rows[0].cells[3].content
+presentacion = lambda: tabla2.rows[0].cells[2].content
 presentacion().value = "10"; presentacion().on_select(type("E", (), {"control": presentacion()})())
 assert pedidos == ["vender_sin_stock"] and linea_actual()["factor"] == 1
 respuesta["acepta"] = True

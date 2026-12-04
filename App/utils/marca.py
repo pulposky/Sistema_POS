@@ -29,6 +29,11 @@ def datos_negocio() -> dict:
         "nit": configModel.obtener("nit", ""),
         "direccion": configModel.obtener("direccion", ""),
         "telefono": configModel.obtener("telefono", ""),
+        "eslogan": configModel.obtener("eslogan", ""),
+        "ciudad": configModel.obtener("ciudad", ""),
+        "whatsapp": configModel.obtener("whatsapp", ""),
+        "correo": configModel.obtener("correo", ""),
+        "red": configModel.obtener("red_social", ""),
         "logo": os.path.normpath(_logo_absoluto()),
     }
 
@@ -42,3 +47,15 @@ def logo_ui() -> str:
 
 def titulo_ventana() -> str:
     return f"{configModel.obtener('nombre_negocio', '')} · POS"
+
+
+def lineas_contacto(negocio: dict | None = None) -> list[str]:
+    """Datos del negocio con valor, listos para los PDF: NIT, dirección con ciudad y contacto."""
+    n = negocio or datos_negocio()
+    direccion = ", ".join(d for d in (n["direccion"], n["ciudad"]) if d)
+    contacto = " · ".join(d for d in (n["telefono"], n["whatsapp"] and f"WhatsApp {n['whatsapp']}", n["correo"], n["red"]) if d)
+    return [t for t in (n["nit"] and f"NIT {n['nit']}", direccion, contacto) if t]
+
+
+def bienvenida() -> str:
+    return (configModel.obtener("login_bienvenida", "") or "").strip() or "Punto de venta"

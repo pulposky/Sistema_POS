@@ -11,7 +11,7 @@ import flet as ft
 from models import permisosModel
 from models.ventasModel import contar_pedidos_por_entregar
 from ui.componentes import aviso, confirmar
-from ui.tema import crear_tema
+from ui.tema import AZUL, AZUL_SUAVE, BORDE, COLOR_PENDIENTE, FONDO, RADIO, TINTA, TINTA_SUAVE, crear_tema
 from utils.permisos import SECCION_PERMISO, tiene
 from utils.marca import logo_ui
 from utils.roles import es_administrador, es_facturador
@@ -278,38 +278,57 @@ class Shell:
         self.pagina.on_keyboard_event = self._teclado
         self.pagina.horizontal_alignment = ft.CrossAxisAlignment.START
         self.pagina.vertical_alignment = ft.MainAxisAlignment.START
-        self._rail = ft.NavigationRail(on_change=self._al_elegir, label_type=ft.NavigationRailLabelType.ALL,
-                                       leading=ft.Image(src=logo_ui(), width=72))
-        self._titulo = ft.Text(size=18, weight=ft.FontWeight.BOLD)
+        self._menu = ft.Column(spacing=2, expand=True, scroll=ft.ScrollMode.AUTO)
+        self._pie = ft.Column(spacing=2)
+        self._usuario_ui = ft.Column(spacing=0, tight=True)
+        self._titulo = ft.Text(size=22, weight=ft.FontWeight.BOLD, color=TINTA)
         self._area = ft.Container(expand=True)
+        barra = ft.Container(
+            ft.Column([ft.Container(ft.Image(src=logo_ui(), height=44), padding=ft.Padding.only(left=8, bottom=8)),
+                       self._menu, self._pie, ft.Divider(height=1, color=BORDE), self._usuario_ui], spacing=8, expand=True),
+            width=216, padding=12, bgcolor=ft.Colors.WHITE, border=ft.Border(right=ft.BorderSide(1, BORDE)))
         self.pagina.clean()
-        self.pagina.add(ft.Row([self._rail, ft.VerticalDivider(width=1),
-                                ft.Column([self._titulo, self._area], expand=True)], expand=True))
+        self.pagina.add(ft.Row([barra, ft.Container(ft.Column([self._titulo, self._area], expand=True, spacing=12),
+                                                    expand=True, padding=ft.Padding.symmetric(horizontal=20, vertical=16),
+                                                    bgcolor=FONDO)],
+                               expand=True, spacing=0))
         if self._activa and self._clave_activa:
             self._pintar()
 
+    def _item_menu(self, indice, clave, bloqueado):
+        activo = clave == self._clave_activa
+        cuenta = self._contadores.get(clave)
+        color = AZUL if activo else TINTA
+        fila = [ft.Icon(self._iconos[clave], size=20,
+                        color=AZUL if activo else TINTA_SUAVE),
+                ft.Text(_TEXTOS[clave], size=14, color=color, expand=True,
+                        weight=ft.FontWeight.W_600 if activo else ft.FontWeight.W_500)]
+        if cuenta:
+            fila.append(ft.Container(ft.Text(str(cuenta), size=12, weight=ft.FontWeight.BOLD, color=ft.Colors.WHITE),
+                                     bgcolor=COLOR_PENDIENTE, border_radius=10, padding=ft.Padding.symmetric(horizontal=7)))
+        if bloqueado:
+            fila.append(ft.Icon(ft.Icons.LOCK_OUTLINE, size=14, color=TINTA_SUAVE, tooltip="Pide clave de administrador"))
+        elif indice < 9 and not activo:
+            fila.append(ft.Text(f"Ctrl+{indice + 1}", size=11, color=TINTA_SUAVE))
+        return ft.Container(ft.Row(fila, spacing=10), height=38, padding=ft.Padding.symmetric(horizontal=10),
+                            border_radius=RADIO, ink=True, on_click=lambda e, c=clave: self.ir_a(c),
+                            bgcolor=AZUL_SUAVE if activo else None, data={"clave": clave, "insignia": str(cuenta) if cuenta else None})
+
     def _pintar(self):
-        iconos = {clave: icono for clave, _, icono, _ in ITEMS_MENU}
-        self._rail.destinations = [
-            ft.NavigationRailDestination(
-                # Flet 1.1.4 no dibuja badge en el destino: va en el icono
-                icon=ft.Icon(ft.Icons.LOCK if bloqueado else iconos[clave],
-                             badge=(ft.Badge(label=str(self._contadores[clave]), bgcolor=ft.Colors.AMBER_700,
-                                             text_color=ft.Colors.BLACK)
-                                    if self._contadores.get(clave) else None)),
-                label=_TEXTOS[clave],
-            )
-            for clave, bloqueado in self._visibles
-        ]
-        claves = [c for c, _ in self._visibles]
-        self._rail.selected_index = claves.index(self._clave_activa) if self._clave_activa in claves else None
+        self._iconos = {clave: icono for clave, _, icono, _ in ITEMS_MENU}
+        items = [self._item_menu(i, c, b) for i, (c, b) in enumerate(self._visibles)]
+        abajo = ("soporte", "salir")
+        self._menu.controls = [it for it in items if it.data["clave"] not in abajo]
+        self._pie.controls = [it for it in items if it.data["clave"] in abajo]
+        if self.usuario:
+            rol = str(self.usuario.get("rol") or "")
+            self._usuario_ui.controls = [ft.Text(self.usuario.get("nombre", ""), size=14, weight=ft.FontWeight.W_600,
+                                                 color=TINTA, no_wrap=True, overflow=ft.TextOverflow.ELLIPSIS),
+                                         ft.Text(rol.capitalize(), size=12, color=TINTA_SUAVE)]
         if self._activa:
             self._area.content = self._activa.contenido
-            self._titulo.value = f"{_TEXTOS.get(self._clave_activa, '')} · {self.usuario.get('nombre', '')}"
+            self._titulo.value = _TEXTOS.get(self._clave_activa, "")
         self.pagina.update()
-
-    def _al_elegir(self, e):
-        self.ir_a(self._visibles[e.control.selected_index][0])
 
     # ---------- Teclado ----------
     def _dialogo_abierto(self):

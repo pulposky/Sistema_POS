@@ -7,6 +7,7 @@ import traceback
 import flet as ft
 
 from ui.componentes import etiqueta, panel
+from models import configModel
 from ui.tema import (AZUL, AZUL_SUAVE, BORDE, COLOR_BORRAR, COLOR_COBRAR, COLOR_PENDIENTE, RADIO,
                      TINTA, TINTA_SUAVE)
 from utils.montos import leer_monto
@@ -57,7 +58,9 @@ def metodo_pago_view(pagina: ft.Page, total, callback, exigir=None):
     """
     dialogo_cerrado = False
     cancelar_enfocado = False
-    metodo_actual = "Transferencia"  # lo más común en ventas grandes
+    metodo_actual = str(configModel.obtener("metodo_pago_inicial", "Transferencia"))  # Admin > Negocio
+    if metodo_actual not in [m[0] for m in METODOS]:
+        metodo_actual = "Transferencia"
 
     # ---------------- CÁLCULO ----------------
 

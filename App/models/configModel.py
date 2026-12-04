@@ -11,6 +11,15 @@ DEFECTOS = {
     "telefono": "",
     "logo": "assets/logo_generico.png",
     "dias_vigencia_cotizacion": "15",
+    "eslogan": "",
+    "ciudad": "",
+    "whatsapp": "",
+    "correo": "",
+    "red_social": "",
+    "color_marca": "",  # vacío = el azul de siempre
+    "login_bienvenida": "",
+    "metodo_pago_inicial": "Transferencia",
+    "umbral_stock_bajo": "5",
     # Diseño del ticket (Admin > Impresión)
     "ticket_mensaje": "Gracias por su compra",
     "ticket_pie": "",

@@ -223,20 +223,19 @@ assert shell2._secciones == {} and shell2._contadores == {}
 # Contador de pedidos web: se pone al entrar, None no rompe ni pone insignia, y el bucle de 60 s muere al salir
 assert shell._contadores["pedidos_web"] == 4
 shell._pintar()
-# Flet 1.1.4 no dibuja el badge del destino: va en el icono (Icon.badge)
-etiquetas = {d.label: d.icon.badge for d in shell._rail.destinations}
-assert isinstance(etiquetas["Pedidos web"], ft.Badge) and etiquetas["Pedidos web"].label == "4"
-assert etiquetas["Vender"] is None
+def insignias():
+    return {c.data["clave"]: c.data["insignia"] for c in shell._menu.controls + shell._pie.controls}
+
+
+assert insignias()["pedidos_web"] == "4" and insignias()["vender"] is None
 shell.poner_contador("pedidos_web", None)  # la base falló: sin insignia y sin error
-assert all(isinstance(d.icon, ft.Icon) and d.icon.badge is None for d in shell._rail.destinations)
+assert all(v is None for v in insignias().values())
 
 # test_badge_en_icono: con 8 hay badge "8"; con 0 el icono es normal
 shell.poner_contador("pedidos_web", 8)
-dest = {d.label: d for d in shell._rail.destinations}["Pedidos web"]
-assert isinstance(dest.icon.badge, ft.Badge) and dest.icon.badge.label == "8"
+assert insignias()["pedidos_web"] == "8"
 shell.poner_contador("pedidos_web", 0)
-dest = {d.label: d for d in shell._rail.destinations}["Pedidos web"]
-assert isinstance(dest.icon, ft.Icon) and dest.icon.badge is None
+assert insignias()["pedidos_web"] is None
 
 # test_reenfocar_restaura_teclado y foco de la ventana
 shell.pagina.on_keyboard_event = None
@@ -329,10 +328,10 @@ montos = []
 dlg = pedir_monto(pag, "Abrir caja", "Base", montos.append)
 dlg.open = True
 for malo in ("abc", "-5", "nan", "inf", ""):
-    dlg.content.controls[-1].value = malo
+    dlg.content.content.controls[-1].value = malo
     asyncio.run(dlg.al_teclado(tecla("Enter")))
 assert montos == [] and dlg.open is not False
-dlg.content.controls[-1].value = "50000"
+dlg.content.content.controls[-1].value = "50000"
 asyncio.run(dlg.al_teclado(tecla("Enter")))
 assert montos == [50000.0] and dlg.open is False
 dlg2 = pedir_monto(pag, "Cerrar caja", "Efectivo contado", montos.append)
@@ -344,7 +343,7 @@ assert leer_monto("100.000") == leer_monto("100,000") == leer_monto("100000") ==
 assert leer_monto("1.250.000") == 1250000.0 and leer_monto("1,5") == 1.5 and leer_monto("0") == 0.0
 assert leer_monto("abc") is None and leer_monto("") is None and leer_monto("nan") is None
 dlg3 = pedir_monto(pag, "Abrir caja", "Base", montos.append)
-dlg3.content.controls[-1].value = "100.000"
+dlg3.content.content.controls[-1].value = "100.000"
 asyncio.run(dlg3.al_teclado(tecla("Enter")))
 assert montos[-1] == 100000.0, montos
 

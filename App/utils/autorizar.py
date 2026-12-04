@@ -4,6 +4,9 @@ from typing import Callable
 
 import flet as ft
 
+from ui.componentes import boton_principal, dialogo as _dialogo
+from ui.tema import TINTA_SUAVE
+
 MIN_MOTIVO = 5
 
 
@@ -44,15 +47,12 @@ def pedir_motivo(pagina: ft.Page, titulo: str, callback: Callable[[str | bool], 
         elif e.key == "Enter":
             aceptar()
 
-    campo = ft.TextField(label="Motivo (mínimo 5 letras)", width=320, autofocus=True,
-                         on_change=al_cambiar, on_submit=aceptar)
-    boton = ft.Button("Aceptar [Enter]", bgcolor=ft.Colors.GREEN, color=ft.Colors.WHITE,
-                      disabled=True, on_click=aceptar)
-    cuerpo = ([ft.Text(nota, size=13)] if nota else []) + ([extra] if extra is not None else []) + [campo]
-    dialogo = ft.AlertDialog(
-        modal=True, scrollable=True, title=ft.Text(titulo, weight="bold"),  # con muchas líneas los botones siguen a la vista
-        content=ft.Column(cuerpo, width=340, tight=True, spacing=10),
-        actions=[ft.TextButton("Cancelar [Esc]", on_click=cancelar), boton],
-        actions_alignment=ft.MainAxisAlignment.END)
+    campo = ft.TextField(label="Motivo (mínimo 5 letras)", autofocus=True, on_change=al_cambiar, on_submit=aceptar)
+    boton = boton_principal("Aceptar (Enter)", ft.Icons.CHECK, aceptar, disabled=True)
+    cuerpo = ([ft.Text(nota, size=13, color=TINTA_SUAVE)] if nota else []) + ([extra] if extra is not None else []) + [campo]
+    dialogo = _dialogo(
+        titulo, ft.Column(cuerpo, spacing=12, tight=True),
+        [ft.TextButton("Cancelar (Esc)", on_click=cancelar), boton], ft.Icons.EDIT_NOTE, ancho=420,
+        scrollable=True)  # con muchas líneas los botones siguen a la vista
     dialogo.al_teclado = teclado  # la carcasa enruta el teclado (ui/shell.py)
     return dialogo

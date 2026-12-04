@@ -12,7 +12,7 @@ import flet as ft
 from models import loginModel
 from ui.shell import Seccion
 from ui.tema import AZUL, AZUL_OSCURO, COLOR_BORRAR, COLOR_PENDIENTE, RADIO, RADIO_PANEL, TINTA, TINTA_SUAVE
-from utils.marca import datos_negocio, logo_ui
+from utils.marca import bienvenida, datos_negocio, logo_ui
 
 _DIAS = ("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")
 _MESES = ("enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre",
@@ -82,7 +82,7 @@ def login_view(pagina: ft.Page, al_entrar) -> Seccion:
                 ft.Column([
                     ft.Text(datos_negocio()["nombre"] or "Mi negocio", size=52, weight=ft.FontWeight.BOLD,
                             color=ft.Colors.WHITE),
-                    ft.Text("Punto de venta", size=20, color="#C9D8EE"),
+                    ft.Text(bienvenida(), size=20, color="#C9D8EE"),
                     ft.Container(width=56, height=4, bgcolor=COLOR_PENDIENTE, border_radius=2,
                                  margin=ft.Margin.symmetric(vertical=12)),
                     ft.Text(_fecha_larga(date.today()), size=15, color="#C9D8EE"),

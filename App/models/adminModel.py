@@ -28,6 +28,15 @@ from models import cajaModel
 UMBRAL_STOCK_BAJO = 5
 
 
+def umbral_stock_bajo() -> int:
+    """El umbral que eligió el dueño en Admin > Negocio (si no es válido, el de arriba)."""
+    from models import configModel
+    try:
+        return max(0, min(int(float(configModel.obtener("umbral_stock_bajo", UMBRAL_STOCK_BAJO))), 99999))
+    except (TypeError, ValueError):
+        return UMBRAL_STOCK_BAJO
+
+
 # =========================================================
 # INDICADORES (PANEL DE CONTROL)
 # =========================================================
@@ -103,7 +112,7 @@ def obtener_estadisticas():
         dias = [hoy - timedelta(days=n) for n in range(6, -1, -1)]
         stats = {"dias": [{"dia": d, **por_dia.get(d, sin_ventas)} for d in dias]}
         for clave, sql, valores in (("mas_vendidos", _SQL_MAS_VENDIDOS, ()),
-                                    ("stock_bajo", _SQL_STOCK_BAJO, (UMBRAL_STOCK_BAJO,)),
+                                    ("stock_bajo", _SQL_STOCK_BAJO, (umbral_stock_bajo(),)),
                                     ("ultimas_ventas", _SQL_ULTIMAS_VENTAS, ())):
             cursor.execute(sql, valores)
             stats[clave] = cursor.fetchall()

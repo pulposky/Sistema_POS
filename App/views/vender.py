@@ -26,9 +26,11 @@ from controllers import ventasController as ventas_controller
 from controllers.esperaController import DocumentosEnEspera
 from models import cajaModel
 from models.ventasModel import buscar_producto as buscar_productos_bd
-from ui.componentes import aviso, aviso_pdf, boton_accion, confirmar
+from ui.componentes import aviso, aviso_pdf, boton_principal, confirmar, etiqueta, tabla as tabla_base
 from ui.componentes import celda_editable as celda_comun
 from ui.shell import Seccion, Contexto
+from ui.tema import AZUL, BORDE, COLOR_BORRAR, COLOR_COBRAR, TINTA, TINTA_SUAVE
+from views import documento as doc_ui
 from utils.buscarCliente import buscar_cliente_view
 from utils.buscarProducto import buscar_producto_view
 from utils.cajaDialogos import cerrar_caja, revisar_caja
@@ -55,30 +57,28 @@ def vender(contexto: Contexto) -> Seccion:
 
     # ---------------- CONTROLES ----------------
     buscador = ft.TextField(
-        label="Buscar producto: nombre o código (Enter)",
+        hint_text="Escribe el nombre o escanea el código y presiona Enter",
         prefix_icon=ft.Icons.SEARCH,
         text_size=20,
         autofocus=True,
         expand=True,
+        height=56,
+        data="buscador",
         on_submit=lambda e: buscar_desde_buscador(),
     )
-    pestanas = ft.Row(wrap=True, spacing=6, visible=False)
-    nombre_cliente = ft.Text("Consumidor final", size=15, weight=ft.FontWeight.BOLD)
-    texto_subtotal = ft.Text("Subtotal: $0.00", size=15)
-    texto_descuento = ft.Text("Descuento: $0.00", size=15)
-    texto_total = ft.Text("$0.00", size=34, weight=ft.FontWeight.BOLD)
-    cotizando = ft.Switch(label="Cotizando", on_change=lambda e: espera.actual.update(cotizando=e.control.value))
+    pestanas = ft.Row(wrap=True, spacing=8, visible=False, data="pestanas")
+    nombre_cliente = ft.Text("Consumidor final", size=15, weight=ft.FontWeight.BOLD, color=TINTA, max_lines=1,
+                             overflow=ft.TextOverflow.ELLIPSIS)
+    texto_productos = ft.Text("0", size=14, color=TINTA)
+    texto_subtotal = ft.Text("$0.00", size=14, color=TINTA)
+    texto_descuento = ft.Text("$0.00", size=14, color=TINTA)
+    texto_total = ft.Text("$0.00", size=40, weight=ft.FontWeight.BOLD, color=TINTA, text_align=ft.TextAlign.RIGHT)
+    cotizando = ft.Switch(label="Cotizando", on_change=lambda e: cambiar_cotizando(e.control.value))
+    sin_lineas = doc_ui.carrito_vacio(
+        "La venta está vacía", "Escribe o escanea un producto arriba y presiona Enter; F3 abre la búsqueda completa.")
 
-    tabla = ft.DataTable(
-        columns=[ft.DataColumn(ft.Text(t)) for t in (
-            "Código", "Producto", "Cantidad", "Presentación", "Precio unitario",
-            "Descuento %", "Subtotal", "")],
-        rows=[],
-        border=ft.Border.all(1, ft.Colors.BLACK_26),
-        border_radius=8,
-        vertical_lines=ft.BorderSide(1, ft.Colors.BLACK_12),
-        horizontal_lines=ft.BorderSide(1, ft.Colors.BLACK_26),
-    )
+    tabla = tabla_base("Producto", "Cantidad", "Presentación", "Precio", "Descuento %", "Subtotal", "",
+                       numericas=("Precio", "Descuento %", "Subtotal"), data="tabla")
 
     # ---------------- PINTAR ----------------
     async def enfocar_buscador():
@@ -94,26 +94,20 @@ def vender(contexto: Contexto) -> Seccion:
         precio_final = float(producto.get("precio", 0))
         original = float(producto.get("precio_original", precio_final))
         if not (producto.get("es_oferta") and original > precio_final):
-            return ft.DataCell(ft.Text(f"${precio_final:,.2f}"))
-        badge = ft.Container(
-            content=ft.Text(f"-{producto.get('descuento_oferta', 0):.0f}%", size=10,
-                            weight=ft.FontWeight.BOLD, color=ft.Colors.WHITE),
-            bgcolor=ft.Colors.RED, padding=ft.Padding.symmetric(horizontal=4, vertical=1),
-            border_radius=8,
-        )
+            return doc_ui.celda_dinero(precio_final)
         return ft.DataCell(ft.Row([
+            etiqueta(f"-{producto.get('descuento_oferta', 0):.0f}%", ft.Colors.WHITE, COLOR_BORRAR),
             ft.Column([
-                ft.Text(f"${original:,.2f}", size=11, color=ft.Colors.GREY,
+                ft.Text(f"${original:,.2f}", size=12, color=TINTA_SUAVE,
                         style=ft.TextStyle(decoration=ft.TextDecoration.LINE_THROUGH)),
-                ft.Text(f"${precio_final:,.2f}", weight=ft.FontWeight.BOLD, color=ft.Colors.RED),
-            ], spacing=0, alignment=ft.MainAxisAlignment.CENTER),
-            badge,
-        ], spacing=6, vertical_alignment=ft.CrossAxisAlignment.CENTER))
+                ft.Text(f"${precio_final:,.2f}", size=14, weight=ft.FontWeight.BOLD, color=COLOR_BORRAR),
+            ], spacing=0, horizontal_alignment=ft.CrossAxisAlignment.END),
+        ], spacing=6, tight=True, vertical_alignment=ft.CrossAxisAlignment.CENTER))
 
     def celda_presentacion(producto):
         opciones = producto.get("presentaciones") or []
         if len(opciones) < 2:
-            return ft.DataCell(ft.Text(str(producto.get("unidad", "UND"))))
+            return ft.DataCell(ft.Text(str(producto.get("unidad", "UND")), size=14, color=TINTA_SUAVE))
 
         def al_cambiar(e):
             def aplicar():
@@ -127,11 +121,14 @@ def vender(contexto: Contexto) -> Seccion:
             width=150, dense=True, on_select=al_cambiar,
         ))
 
+    def despues_de_editar():
+        pintar()
+        pagina.run_task(enfocar_buscador)  # siguiente producto
+
     def celda_editable(producto, valor, aplicar, minimo_exclusivo):
-        def despues():
-            pintar()
-            pagina.run_task(enfocar_buscador)  # siguiente producto
-        return celda_comun(pagina, producto, valor, aplicar, minimo_exclusivo, despues)
+        celda = celda_comun(pagina, producto, valor, aplicar, minimo_exclusivo, despues_de_editar)
+        celda.content.width, celda.content.text_align = 72, ft.TextAlign.RIGHT
+        return celda
 
     def otras_unidades(linea):
         """Unidades (en mínima) sin autorizar del mismo producto en las demás líneas del carrito."""
@@ -180,17 +177,16 @@ def vender(contexto: Contexto) -> Seccion:
         # Por encima del tope siempre decide un admin (con "descuentos" el cajero se autorizaría solo).
         contexto.exigir("admin", autorizado, detalle=f"{linea.get('nombre')} al {nuevo:g}%")
 
-    def celda_acciones(producto, indice):
-        controles = []
+    def celda_nombre(producto):
         restante = ventas_controller.obtener_stock_restante(producto)
-        if restante < 0:  # se vende más de lo que hay: se avisa en rojo, como antes
-            controles.append(ft.Text(ventas_controller.formatear_stock(restante),
-                                     color=ft.Colors.RED, weight=ft.FontWeight.BOLD, size=12))
-        controles.append(ft.IconButton(icon=ft.Icons.CLOSE, icon_color=ft.Colors.RED,
-                                       tooltip="Quitar línea",
-                                       on_click=lambda e, i=indice: quitar_linea(i)))
-        return ft.DataCell(ft.Row(controles, spacing=4,
-                                  vertical_alignment=ft.CrossAxisAlignment.CENTER))
+        falta = f"Sin stock: faltan {ventas_controller.formatear_stock(-restante)}" if restante < 0 else None
+        return doc_ui.celda_producto(producto.get("nombre", "Sin nombre"),
+                                     str(producto.get("codigo") or producto.get("id", "-")), falta)
+
+    def cambiar_cotizando(valor):
+        espera.actual.update(cotizando=valor)
+        nota_cotizando.visible = valor
+        pagina.update()
 
     def total_de(doc):
         return ventas_controller.calcular_total(doc["productos"])
@@ -200,19 +196,18 @@ def vender(contexto: Contexto) -> Seccion:
         venta = espera.actual
         tabla.rows = [
             ft.DataRow(cells=[
-                ft.DataCell(ft.Text(str(p.get("codigo") or p.get("id", "-")))),
-                ft.DataCell(ft.Text(p.get("nombre", "Sin nombre"))),
-                celda_editable(p, ventas_controller.formatear_cantidad(p["cantidad"]),
-                               cambiar_cantidad, 0),
+                celda_nombre(p),
+                doc_ui.celda_cantidad(pagina, p, ventas_controller.formatear_cantidad(p["cantidad"]),
+                                      cambiar_cantidad, despues_de_editar),
                 celda_presentacion(p),
                 celda_precio(p),
-                celda_editable(p, f"{float(p.get('descuento', 0)):g}",
-                               cambiar_descuento, None),
-                ft.DataCell(ft.Text(f"${p.get('subtotal', 0):,.2f}")),
-                celda_acciones(p, i),
+                celda_editable(p, f"{float(p.get('descuento', 0)):g}", cambiar_descuento, None),
+                doc_ui.celda_dinero(p.get("subtotal", 0), fuerte=True),
+                doc_ui.celda_quitar(lambda i=i: quitar_linea(i)),
             ])
             for i, p in enumerate(venta["productos"])
         ]
+        sin_lineas.visible = not venta["productos"]
 
         cliente = venta["cliente"]
         cotizando.value = bool(venta.get("cotizando"))
@@ -220,13 +215,19 @@ def vender(contexto: Contexto) -> Seccion:
                                 if cliente else "Consumidor final")
 
         resumen = ventas_controller.calcular_resumen_venta(venta["productos"])
-        texto_subtotal.value = f"Subtotal: ${resumen['subtotal']:,.2f}"
-        texto_descuento.value = f"Descuento: ${resumen['descuento']:,.2f}"
+        texto_productos.value = str(len(venta["productos"]))
+        texto_subtotal.value = f"${resumen['subtotal']:,.2f}"
+        texto_descuento.value = f"${resumen['descuento']:,.2f}"
         texto_total.value = f"${resumen['total']:,.2f}"
+        nota_cotizando.visible = cotizando.value
 
-        pestanas.controls = [ft.FilledButton("Venta actual", icon=ft.Icons.POINT_OF_SALE)] + [
-            ft.OutlinedButton(f"En espera {i + 1} · ${total_de(doc):,.0f}", icon=ft.Icons.PAUSE,
-                              on_click=lambda e, i=i: retomar(i))
+        pestanas.controls = [doc_ui.pestana(
+            "Venta actual", f"{len(venta['productos'])} productos · ${resumen['total']:,.0f}",
+            ft.Icons.POINT_OF_SALE, True, lambda e: None)] + [
+            doc_ui.pestana(
+                f"Espera {i + 1}: {(doc['cliente'] or {}).get('nombre', 'Consumidor final')}",
+                f"${total_de(doc):,.0f} · desde las {doc_ui.hora_en_espera(doc)}",
+                ft.Icons.PAUSE_CIRCLE_OUTLINE, False, lambda e, i=i: retomar(i))
             for i, doc in enumerate(espera.en_espera)
         ]
         pestanas.visible = espera.cuantos_en_espera() > 0
@@ -499,51 +500,45 @@ def vender(contexto: Contexto) -> Seccion:
 
     # ---------------- LAYOUT ----------------
     def boton(texto, icono, atajo, tipo="normal"):
-        return boton_accion(texto, icono, lambda e: acciones[atajo](), atajo, tipo)
+        return doc_ui.boton_tecla(texto, icono, lambda e: acciones[atajo](), atajo, tipo)
 
-    barra_acciones = ft.Row([
+    nota_cotizando = ft.Text("Cotizando: no pide autorización de stock al armar; las faltantes se piden al cobrar.",
+                             size=12, color=TINTA_SUAVE, visible=False)
+
+    barra = doc_ui.barra_acciones(
         boton("Buscar", ft.Icons.MANAGE_SEARCH, "F3"),
         boton("Cliente", ft.Icons.PERSON_SEARCH, "F1"),
-        boton("En espera", ft.Icons.PAUSE_CIRCLE, "F4"),
-        boton("Crear P/C", ft.Icons.PERSON_ADD, "F8"),
-        boton("Pedidos web", ft.Icons.SHOPPING_BAG, "F9"),
-        boton("Facturas", ft.Icons.RECEIPT_LONG, "F6"),
-        boton("Cotizar", ft.Icons.REQUEST_QUOTE, "F12"),
-        boton("Borrar", ft.Icons.DELETE, "F5", "borrar"),
-        boton_accion("Cerrar caja", ft.Icons.LOCK, cerrar_caja_actual),
-    ], wrap=True, spacing=6)
+        boton("En espera", ft.Icons.PAUSE_CIRCLE_OUTLINE, "F4"),
+        boton("Cotizar", ft.Icons.REQUEST_QUOTE_OUTLINED, "F12"),
+        boton("Crear P/C", ft.Icons.PERSON_ADD_ALT, "F8", "discreto"),
+        boton("Pedidos web", ft.Icons.SHOPPING_BAG_OUTLINED, "F9", "discreto"),
+        boton("Facturas", ft.Icons.RECEIPT_LONG_OUTLINED, "F6", "discreto"),
+        doc_ui.boton_tecla("Cerrar caja", ft.Icons.LOCK_OUTLINE, cerrar_caja_actual, None, "discreto"),
+        boton("Borrar", ft.Icons.DELETE_OUTLINE, "F5", "borrar"),
+    )
 
     panel_izquierdo = ft.Column([
         ft.Row([buscador]),
-        barra_acciones,
+        barra,
         pestanas,
-        ft.Container(
-            expand=True,
-            content=ft.Column([ft.Row([tabla], scroll=ft.ScrollMode.AUTO)],
-                              expand=True, scroll=ft.ScrollMode.AUTO),
-        ),
+        doc_ui.marco_lineas(tabla, sin_lineas),
     ], expand=True, spacing=12)
 
-    panel_derecho = ft.Container(
-        width=280,
-        padding=16,
-        border=ft.Border.all(1, ft.Colors.BLACK_26),
-        border_radius=8,
-        content=ft.Column([
-            ft.Text("Cliente", size=13, color=ft.Colors.GREY),
-            nombre_cliente,
-            ft.Divider(),
-            texto_subtotal,
-            texto_descuento,
-            ft.Divider(),
-            ft.Text("Total", size=13, color=ft.Colors.GREY),
-            texto_total,
-            cotizando,
-            boton("Cobrar", ft.Icons.PAYMENTS, "F2", "cobrar"),
-        ], spacing=10),
+    panel_derecho = doc_ui.panel_resumen(
+        doc_ui.boton_tercero("Cliente", nombre_cliente, ft.Icons.PERSON_OUTLINE, lambda e: buscar_cliente(), "F1"),
+        ft.Divider(height=1, color=BORDE),
+        doc_ui.fila_dato("Productos", texto_productos),
+        doc_ui.fila_dato("Subtotal", texto_subtotal),
+        doc_ui.fila_dato("Descuento", texto_descuento),
+        ft.Divider(height=1, color=BORDE),
+        ft.Text("Total a cobrar", size=13, color=TINTA_SUAVE),
+        texto_total,
+        cotizando,
+        nota_cotizando,
+        boton_principal("Cobrar (F2)", ft.Icons.PAYMENTS_OUTLINED, lambda e: acciones["F2"](), COLOR_COBRAR, height=56),
     )
 
-    contenido = ft.Row([panel_izquierdo, panel_derecho], expand=True, spacing=12,
+    contenido = ft.Row([panel_izquierdo, panel_derecho], expand=True, spacing=16,
                        vertical_alignment=ft.CrossAxisAlignment.START)
 
     def al_mostrar():

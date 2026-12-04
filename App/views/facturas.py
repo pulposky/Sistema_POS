@@ -9,7 +9,7 @@ Tres estados dentro de la misma sección:
     Las ventas de pedidos web no se editan.
 """
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from types import SimpleNamespace
 
 import flet as ft
@@ -22,18 +22,23 @@ from controllers.facturasController import (
 )
 from models import bitacoraModel
 from models.actualizarDocumentosModel import METODOS_PAGO
-from ui.componentes import Paginador, aviso, aviso_pdf, boton_accion
+from ui.componentes import (
+    Paginador, atajo, aviso, aviso_pdf, boton_icono, boton_principal, etiqueta, marco_tabla, panel, tabla as crear_tabla,
+    vacio,
+)
 from ui.shell import Seccion, Contexto
-from ui.tema import TINTA_SUAVE
+from ui.tema import AZUL, AZUL_SUAVE, BORDE, COLOR_BORRAR, COLOR_COBRAR, RADIO, TINTA, TINTA_SUAVE
 from utils.InformeExcel import crear_informe_tabla
 from utils.buscarCliente import buscar_cliente_view
 from utils.buscarProducto import buscar_producto_view
 from utils.buscarProveedor import buscar_proveedor_view
-from utils.tablaDocumentos import fila_documento
+from utils.tablaDocumentos import COLUMNAS_DOCUMENTO, NUMERICAS_DOCUMENTO, fila_documento, textos_documento
 
-_COLUMNAS_NORMAL = ["Tipo", "Número", "Fecha", "Cliente/Proveedor", "Usuario", "Total", "Productos", "Notas"]
+_COLUMNAS_NORMAL = COLUMNAS_DOCUMENTO
 _COLUMNAS_DETALLADO = ["N° Venta", "Fecha", "Cliente", "Usuario", "Producto", "Cantidad", "V. Unitario",
                        "Subtotal", "Notas"]
+_NUMERICAS_DETALLADO = ("Cantidad", "V. Unitario", "Subtotal")
+_NOMBRE_TIPO = {"VENTA": "Venta", "COMPRA": "Compra", "REMISION": "Remisión"}
 
 
 def _dinero(valor):
@@ -49,6 +54,16 @@ def _texto_fecha(fecha):
     return fecha.strftime("%d/%m/%Y %H:%M") if hasattr(fecha, "strftime") else str(fecha)
 
 
+def _linea_total(texto, valor):
+    return ft.Row([ft.Text(texto, size=14, color=TINTA_SUAVE), ft.Text(valor, size=14, weight=ft.FontWeight.W_600)],
+                  alignment=ft.MainAxisAlignment.SPACE_BETWEEN)
+
+
+def _franja(icono, texto, color, fondo):
+    return ft.Container(ft.Row([ft.Icon(icono, color=color, size=20), ft.Text(texto, color=color, weight=ft.FontWeight.W_600)],
+                               spacing=8), bgcolor=fondo, border_radius=RADIO, padding=ft.Padding.symmetric(horizontal=16, vertical=10))
+
+
 def facturas(contexto: Contexto) -> Seccion:
     pagina = contexto.pagina
     usuario = contexto.usuario
@@ -61,27 +76,41 @@ def facturas(contexto: Contexto) -> Seccion:
         pagina.update()
 
     # ================== LISTA ==================
-    campo_numero = ft.TextField(label="Número", width=120)
-    campo_tercero = ft.TextField(label="Cliente/Proveedor", width=200)
-    campo_usuario = ft.TextField(label="Usuario", width=150)
+    campo_buscar = ft.TextField(label="Buscar por número o cliente/proveedor", prefix_icon=ft.Icons.SEARCH, dense=True,
+                                expand=True, on_submit=lambda _: cargar())
+    campo_usuario = ft.TextField(label="Usuario", width=170, dense=True, on_submit=lambda _: cargar())
+    campo_producto = ft.TextField(label="Producto", width=240, dense=True, hint_text="Nombre del producto",
+                                  on_submit=lambda _: cargar())
     tipo_filtro = ft.Dropdown(
-        label="Tipo", width=180, value="TODOS",
+        label="Tipo", width=190, value="TODOS", dense=True,
         options=[ft.dropdown.Option(t) for t in ("TODOS", "VENTA", "VENTAS DETALLADAS", "COMPRA", "REMISION")],
     )
-    campo_inicio = ft.TextField(label="Fecha Inicio (DD/MM/YYYY)", width=180, hint_text="01/01/2024")
-    campo_fin = ft.TextField(label="Fecha Fin (DD/MM/YYYY)", width=180, hint_text="31/12/2024")
-    campo_producto = ft.TextField(label="Producto", width=200, hint_text="Buscar por nombre de producto")
-    contador = ft.Text("Documentos encontrados: 0", size=15, weight="bold")
-    tabla = ft.DataTable(columns=[ft.DataColumn(ft.Text(c)) for c in _COLUMNAS_NORMAL], rows=[], border_radius=10)
+    campo_inicio = ft.TextField(label="Desde", width=130, dense=True, hint_text="DD/MM/AAAA",
+                                on_submit=lambda _: cargar())
+    campo_fin = ft.TextField(label="Hasta", width=130, dense=True, hint_text="DD/MM/AAAA",
+                             on_submit=lambda _: cargar())
+    contador = ft.Text("", size=13, color=TINTA_SUAVE)
+    tabla = crear_tabla(*_COLUMNAS_NORMAL, numericas=NUMERICAS_DOCUMENTO)
+    sin_documentos = vacio(ft.Icons.SEARCH_OFF, "No hay documentos para mostrar", "Cambia los filtros o pulsa Limpiar.")
+    sin_documentos.visible = False
+    mas_filtros = ft.Row([campo_usuario, campo_producto], spacing=8, visible=False)
+    boton_mas = ft.TextButton("Más filtros", icon=ft.Icons.TUNE, on_click=lambda _: alternar_mas())
+
+    def alternar_mas():
+        mas_filtros.visible = not mas_filtros.visible
+        boton_mas.icon = ft.Icons.EXPAND_LESS if mas_filtros.visible else ft.Icons.TUNE
+        pagina.update()
 
     def fila_detallada(d):
-        return ft.DataRow(cells=[ft.DataCell(ft.Text(t)) for t in (
-            str(d["numero"]), _texto_fecha(d.get("fecha")), str(d.get("tercero", "-")),
-            str(d.get("usuario", "-")), str(d.get("producto", "-")), _cantidad(d.get("cantidad", 0)),
-            f"${d.get('precio_unitario', 0):,.2f}", f"${d.get('subtotal', 0):,.2f}", str(d.get("notas", "-")),
-        )])
+        textos = (str(d["numero"]), _texto_fecha(d.get("fecha")), str(d.get("tercero", "-")),
+                  str(d.get("usuario", "-")), str(d.get("producto", "-")), _cantidad(d.get("cantidad", 0)),
+                  f"${d.get('precio_unitario', 0):,.2f}", f"${d.get('subtotal', 0):,.2f}", str(d.get("notas", "-")))
+        return ft.DataRow(color={ft.ControlState.HOVERED: AZUL_SUAVE},
+                          cells=[ft.DataCell(ft.Text(t, weight=ft.FontWeight.BOLD if i == 0 else None))
+                                 for i, t in enumerate(textos)])
 
     detallado = False  # lo que hay pintado, aunque después cambien el filtro
+    documentos_vistos = []
 
     def hacer_fila(d):
         fila = fila_detallada(d) if detallado else fila_documento(d)
@@ -92,38 +121,55 @@ def facturas(contexto: Contexto) -> Seccion:
     paginas = Paginador(pagina, tabla, hacer_fila)
 
     def pintar_lista(documentos):
-        nonlocal detallado
-        documentos = documentos or []
+        nonlocal detallado, documentos_vistos
+        documentos = documentos_vistos = documentos or []
         detallado = tipo_filtro.value == "VENTAS DETALLADAS"
-        tabla.columns = [ft.DataColumn(ft.Text(c)) for c in (_COLUMNAS_DETALLADO if detallado else _COLUMNAS_NORMAL)]
-        contador.value = f"{'Líneas encontradas' if detallado else 'Documentos encontrados'}: {len(documentos)}"
+        columnas, numericas = (_COLUMNAS_DETALLADO, _NUMERICAS_DETALLADO) if detallado else (_COLUMNAS_NORMAL, NUMERICAS_DOCUMENTO)
+        tabla.columns = [ft.DataColumn(ft.Text(c), numeric=c in numericas) for c in columnas]
+        contador.value = f"{len(documentos)} {'líneas' if detallado else 'documentos'}"
+        sin_documentos.visible = not documentos
         paginas.mostrar(documentos)
 
     def crear_informe():
-        # Exporta todo lo encontrado, no solo la página visible
-        crear_informe_tabla(pagina, SimpleNamespace(columns=tabla.columns, rows=paginas.todas_las_filas()))
+        # Exporta todo lo encontrado (no solo la página) con texto plano: las celdas de la tabla llevan etiquetas
+        if detallado:
+            filas = paginas.todas_las_filas()
+        else:
+            filas = [SimpleNamespace(cells=[SimpleNamespace(content=ft.Text(t)) for t in textos_documento(d)])
+                     for d in documentos_vistos]
+        crear_informe_tabla(pagina, SimpleNamespace(columns=tabla.columns, rows=filas))
 
     def cargar():
         """Muestra la lista con los filtros de ahora (sin filtros llena con todo)."""
+        texto = (campo_buscar.value or "").strip()
+        es_numero = texto.lstrip("#").isdigit()
         try:
-            if any((campo_numero.value, campo_tercero.value, campo_usuario.value, campo_inicio.value,
-                    campo_fin.value, campo_producto.value)) or tipo_filtro.value != "TODOS":
+            if any((texto, campo_usuario.value, campo_inicio.value, campo_fin.value, campo_producto.value)) \
+                    or tipo_filtro.value != "TODOS":
                 documentos = filtrar_documentos(
-                    numero=campo_numero.value, tercero=campo_tercero.value, usuario=campo_usuario.value,
-                    tipo=tipo_filtro.value, fecha_inicio=campo_inicio.value, fecha_fin=campo_fin.value,
-                    producto=campo_producto.value)
+                    numero=texto.lstrip("#") if es_numero else "", tercero="" if es_numero else texto,
+                    usuario=campo_usuario.value, tipo=tipo_filtro.value, fecha_inicio=campo_inicio.value,
+                    fecha_fin=campo_fin.value, producto=campo_producto.value)
             else:
                 documentos = listar_documentos()
             pintar_lista(documentos)
         except Exception as err:
             print(f"Error al cargar documentos: {err}")
-            contador.value = f"Error al cargar documentos: {err}"
+            contador.value = "No se pudieron cargar los documentos"
+            aviso(pagina, f"Error al cargar documentos: {err}", "error")
         mostrar(lista, "lista")
 
     def limpiar():
-        for campo in (campo_numero, campo_tercero, campo_usuario, campo_inicio, campo_fin, campo_producto):
+        for campo in (campo_buscar, campo_usuario, campo_inicio, campo_fin, campo_producto):
             campo.value = ""
         tipo_filtro.value = "TODOS"
+        cargar()
+
+    def rango(dias_atras):
+        """Pone desde/hasta (hoy, lunes de esta semana o día 1 del mes) y recarga."""
+        hoy = datetime.now()
+        campo_inicio.value = (hoy - timedelta(days=dias_atras(hoy))).strftime("%d/%m/%Y")
+        campo_fin.value = hoy.strftime("%d/%m/%Y")
         cargar()
 
     def abrir_calendario(campo, titulo):
@@ -144,26 +190,32 @@ def facturas(contexto: Contexto) -> Seccion:
             last_date=datetime(2100, 12, 31), current_date=datetime.now(), value=inicial, on_change=elegida))
 
     def con_calendario(campo, titulo):
-        return ft.Row([campo, ft.IconButton(icon=ft.Icons.CALENDAR_MONTH, tooltip=titulo,
-                                            on_click=lambda _: abrir_calendario(campo, titulo))],
+        return ft.Row([campo, boton_icono(ft.Icons.CALENDAR_MONTH, titulo, lambda: abrir_calendario(campo, titulo))],
                       spacing=0, tight=True, vertical_alignment=ft.CrossAxisAlignment.CENTER)
 
+    def acceso(texto, dias_atras):
+        return ft.OutlinedButton(texto, on_click=lambda _: rango(dias_atras))
+
     tipo_filtro.on_select = lambda _: cargar()
-    lista = ft.Container(expand=True, padding=20, content=ft.Column([
-        ft.Row([ft.Text("Consulta de documentos", size=17, weight="bold"), contador],
-               alignment=ft.MainAxisAlignment.SPACE_BETWEEN),
-        ft.Row([campo_numero, campo_tercero, campo_usuario, tipo_filtro], wrap=True, spacing=10),
-        ft.Row([con_calendario(campo_inicio, "Seleccionar fecha inicio"),
-                con_calendario(campo_fin, "Seleccionar fecha fin"), campo_producto,
-                ft.Button("Buscar", on_click=lambda _: cargar()),
-                ft.Button("Limpiar", on_click=lambda _: limpiar())], wrap=True, spacing=10),
-        ft.Row([ft.Button("Recargar [F5]", on_click=lambda _: cargar()),
-                ft.Button("Crear Informe [F2]", on_click=lambda _: crear_informe())], spacing=5),
-        ft.Text("Toque una fila para abrir el documento.", size=12, italic=True),
-        ft.Divider(),
-        ft.Column([ft.Row([tabla], scroll=ft.ScrollMode.AUTO)], expand=True, scroll=ft.ScrollMode.AUTO),
-        paginas.barra,
-    ], expand=True, spacing=12))
+    lista = ft.Column([
+        panel(ft.Column([
+            ft.Row([campo_buscar, tipo_filtro, boton_mas, boton_principal("Buscar", ft.Icons.SEARCH, lambda _: cargar())],
+                   spacing=12),
+            ft.Row([con_calendario(campo_inicio, "Seleccionar fecha inicial"),
+                    con_calendario(campo_fin, "Seleccionar fecha final"),
+                    acceso("Hoy", lambda h: 0), acceso("Esta semana", lambda h: h.weekday()),
+                    acceso("Este mes", lambda h: h.day - 1),
+                    ft.TextButton("Limpiar", icon=ft.Icons.CLEAR, on_click=lambda _: limpiar())],
+                   spacing=8, wrap=True, vertical_alignment=ft.CrossAxisAlignment.CENTER),
+            mas_filtros,
+        ], spacing=8), padding=12),
+        ft.Row([contador, ft.Container(expand=True), paginas.barra,
+                ft.OutlinedButton("Recargar (F5)", icon=ft.Icons.REFRESH, on_click=lambda _: cargar()),
+                ft.OutlinedButton("Exportar Excel (F2)", icon=ft.Icons.DOWNLOAD, on_click=lambda _: crear_informe())],
+               spacing=8, vertical_alignment=ft.CrossAxisAlignment.CENTER),
+        marco_tabla(tabla, sin_documentos),
+        ft.Text("Toca una fila para abrir el documento.", size=12, color=TINTA_SUAVE),
+    ], expand=True, spacing=12)
 
     # ================== SOLO LECTURA ==================
     def abrir(tipo, numero):
@@ -179,57 +231,66 @@ def facturas(contexto: Contexto) -> Seccion:
         estado["doc"] = doc
         permitido = acciones_permitidas(doc)
         con_precio = tipo != "REMISION"
-
         columnas = ["Producto", "Cantidad"] + (["Precio unitario", "Subtotal"] if con_precio else [])
-        filas = [ft.DataRow(cells=[ft.DataCell(ft.Text(t)) for t in (
-            [p.get("nombre", "Sin nombre"), _cantidad(p.get("cantidad"))]
-            + ([_dinero(p.get("precio")), _dinero(p.get("subtotal"))] if con_precio else []))])
+        tabla_lineas = crear_tabla(*columnas, numericas=("Cantidad", "Precio unitario", "Subtotal"))
+        tabla_lineas.rows = [ft.DataRow(cells=[
+            ft.DataCell(ft.Text(p.get("nombre", "Sin nombre"), weight=ft.FontWeight.W_600)),
+            ft.DataCell(ft.Text(_cantidad(p.get("cantidad")))),
+            *([ft.DataCell(ft.Text(_dinero(p.get("precio")))),
+               ft.DataCell(ft.Text(_dinero(p.get("subtotal")), weight=ft.FontWeight.W_600))] if con_precio else [])])
             for p in doc["lineas"]]
 
         resumen = []
         if tipo == "REMISION":
-            resumen.append(ft.Text("Remisión sin valor comercial"))
+            resumen.append(ft.Text("Remisión sin valor comercial", size=13, color=TINTA_SUAVE))
         else:
             if doc["envio"] or doc["descuento"]:
-                resumen.append(ft.Text(f"Productos: {_dinero(doc['suma'])}"))
+                resumen.append(_linea_total("Productos", _dinero(doc["suma"])))
                 if doc["envio"]:
-                    resumen.append(ft.Text(f"Envío: {_dinero(doc['envio'])}"))
+                    resumen.append(_linea_total("Envío", _dinero(doc["envio"])))
                 if doc["descuento"]:
-                    resumen.append(ft.Text(f"Cupón: -{_dinero(doc['descuento'])}"))
-            resumen.append(ft.Text(f"Total: {_dinero(doc['total'])}", size=18, weight="bold"))
+                    resumen.append(_linea_total("Cupón", f"-{_dinero(doc['descuento'])}"))
+                resumen.append(ft.Divider(height=8, color=BORDE))
+            resumen.append(ft.Row([ft.Text("Total", size=15, color=TINTA_SUAVE),
+                                   ft.Text(_dinero(doc["total"]), size=32, weight=ft.FontWeight.BOLD, color=TINTA)],
+                                  alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                                  vertical_alignment=ft.CrossAxisAlignment.END))
 
-        editar = boton_accion("Editar", ft.Icons.EDIT, lambda _: pedir_edicion(), "E")
-        reimprimir = boton_accion("Reimprimir", ft.Icons.PRINT, lambda _: pedir_reimpresion())
-        anular = boton_accion("Anular", ft.Icons.BLOCK, lambda _: pedir_anulacion(), tipo="borrar")
-        editar.disabled = not permitido["editar"]
-        reimprimir.visible = tipo == "VENTA"
-        reimprimir.disabled = not permitido["reimprimir"]
-        anular.disabled = doc["estado"] != "ACTIVA"  # en ventas web queda activo para explicar el porqué
+        anulado = doc["estado"] != "ACTIVA"
+        editar = ft.OutlinedButton("Editar (E)", icon=ft.Icons.EDIT, on_click=lambda _: pedir_edicion(),
+                                   disabled=not permitido["editar"])
+        reimprimir = ft.OutlinedButton("Reimprimir", icon=ft.Icons.PRINT, on_click=lambda _: pedir_reimpresion(),
+                                       visible=tipo == "VENTA", disabled=not permitido["reimprimir"])
+        # En ventas web queda activo para explicar el porqué; ya anulado no se puede volver a tocar
+        anular = boton_principal("Anular", ft.Icons.BLOCK, lambda _: pedir_anulacion(), COLOR_BORRAR, disabled=anulado)
 
-        etiqueta = {"VENTA": "Venta", "COMPRA": "Compra", "REMISION": "Remisión"}[tipo]
+        nombre = _NOMBRE_TIPO[tipo]
+        estado_ui = etiqueta("ANULADA", ft.Colors.WHITE, COLOR_BORRAR) if anulado else etiqueta("Activa", COLOR_COBRAR, "#E8F5E9")
         avisos = []
-        if doc["estado"] != "ACTIVA":
-            avisos.append(ft.Text("DOCUMENTO ANULADO", color=ft.Colors.RED, weight="bold"))
+        if anulado:
+            avisos.append(_franja(ft.Icons.BLOCK, "Este documento está anulado y no se puede modificar.", COLOR_BORRAR, "#FDECEC"))
         if doc["web"]:
-            avisos.append(ft.Text("Venta de pedido web: no se edita ni se anula desde el POS.", italic=True))
-        datos = [f"Fecha: {_texto_fecha(doc['fecha'])}", f"Cliente/Proveedor: {doc['tercero']}",
-                 f"Usuario: {doc['usuario']}"]
+            avisos.append(_franja(ft.Icons.SHOPPING_BAG, "Venta de pedido web: no se edita ni se anula desde el POS.",
+                                  AZUL, AZUL_SUAVE))
+        datos = [("Cliente" if tipo != "COMPRA" else "Proveedor", doc["tercero"]),
+                 ("Cajero", doc["usuario"]), ("Fecha", _texto_fecha(doc["fecha"]))]
         if doc["metodo_pago"]:
-            datos.append(f"Método de pago: {doc['metodo_pago']}")
-        if doc["notas"]:
-            datos.append(f"Notas: {doc['notas']}")
-        mostrar(ft.Container(expand=True, padding=20, content=ft.Column([
-            ft.Row([ft.Text(f"{etiqueta} #{numero}", size=20, weight="bold"),
-                    ft.Button("Volver a la lista", icon=ft.Icons.ARROW_BACK, on_click=lambda _: cargar())],
-                   alignment=ft.MainAxisAlignment.SPACE_BETWEEN),
-            *avisos,
-            *[ft.Text(t) for t in datos],
-            ft.Row([reimprimir, editar, anular], spacing=10, wrap=True),
-            ft.Divider(),
-            ft.Column([ft.Row([ft.DataTable(columns=[ft.DataColumn(ft.Text(c)) for c in columnas], rows=filas)],
-                              scroll=ft.ScrollMode.AUTO)], expand=True, scroll=ft.ScrollMode.AUTO),
-            *resumen,
-        ], expand=True, spacing=8)), "detalle")
+            datos.append(("Método de pago", doc["metodo_pago"]))
+        encabezado = panel(ft.Column([
+            ft.Row([ft.Text(f"{nombre} #{numero}", size=24, weight=ft.FontWeight.BOLD, color=TINTA), estado_ui],
+                   spacing=12, vertical_alignment=ft.CrossAxisAlignment.CENTER),
+            ft.Row([ft.Column([ft.Text(k, size=12, color=TINTA_SUAVE), ft.Text(str(v), size=15, weight=ft.FontWeight.W_600)],
+                              spacing=2, tight=True) for k, v in datos], spacing=40, wrap=True),
+            *([ft.Text(f"Notas: {doc['notas']}", size=13, color=TINTA_SUAVE)] if doc["notas"] else []),
+        ], spacing=12))
+        mostrar(ft.Column([
+            ft.Row([ft.OutlinedButton("Volver (Esc)", icon=ft.Icons.ARROW_BACK, on_click=lambda _: cargar()),
+                    ft.Container(expand=True), reimprimir, editar, ft.VerticalDivider(width=24, color=BORDE), anular],
+                   spacing=8, vertical_alignment=ft.CrossAxisAlignment.CENTER),
+            ft.Column([*avisos, encabezado, panel(ft.Row([tabla_lineas]), padding=0),
+                       ft.Row([ft.Container(expand=True), panel(ft.Column(resumen, spacing=4), width=340)])],
+                      expand=True, scroll=ft.ScrollMode.AUTO, spacing=12),
+        ], expand=True, spacing=12), "detalle")
 
     def pedir_reimpresion():
         doc = estado["doc"]
@@ -334,14 +395,26 @@ def facturas(contexto: Contexto) -> Seccion:
                                      value=cab.get("tipo_remision", "") or "")
         notas = ft.TextField(label="Notas", width=400, multiline=True, min_lines=1, max_lines=2,
                              value=cab.get("notas", "") or "")
-        total = ft.Text("", size=16, weight="bold")
-        tabla_lineas = ft.DataTable(columns=[ft.DataColumn(ft.Text(c)) for c in
-                                             ("ID", "Producto", "Cantidad", "Precio unitario", "Subtotal", "Acción")],
-                                    rows=[], border_radius=10)
+        anterior = float(cab["total"]) if cab.get("total") is not None else sum(
+            float(p["cantidad"]) * float(p["precio"] or 0) for p in productos)
+        total = ft.Text("", size=32, weight=ft.FontWeight.BOLD, color=TINTA)
+        diferencia = ft.Text("", size=13, weight=ft.FontWeight.W_600)
+        con_precio = tipo != "REMISION"  # una celda con un campo oculto invalida toda la pantalla
+        tabla_lineas = crear_tabla("ID", "Producto", "Cantidad", *(("Precio unitario", "Subtotal") if con_precio else ()), "",
+                                   numericas=("Cantidad", "Precio unitario", "Subtotal"))
+        sin_lineas = vacio(ft.Icons.REMOVE_SHOPPING_CART, "El documento no tiene líneas", "Agrega un producto para guardarlo.")
 
         def recalcular():
             valor = sum(float(p["cantidad"]) * float(p["precio"] or 0) for p in productos)
-            total.value = "Remisión sin valor comercial" if tipo == "REMISION" else f"Total: ${valor:,.2f}"
+            sin_lineas.visible = not productos
+            if tipo == "REMISION":
+                total.value, total.size, diferencia.value = "Remisión sin valor comercial", 16, ""
+                return
+            total.value = _dinero(valor)
+            cambio_total = valor - anterior
+            diferencia.value = "Sin cambios" if round(cambio_total) == 0 else (
+                f"{'Sube' if cambio_total > 0 else 'Baja'} {_dinero(abs(cambio_total))}")
+            diferencia.color = TINTA_SUAVE if round(cambio_total) == 0 else (COLOR_BORRAR if cambio_total < 0 else COLOR_COBRAR)
 
         def pintar():
             tabla_lineas.rows.clear()
@@ -350,7 +423,7 @@ def facturas(contexto: Contexto) -> Seccion:
                 precio = ft.TextField(value=f"{float(p.get('precio', 0) or 0):.2f}", width=120, dense=True,
                                       visible=tipo != "REMISION")
 
-                def aplicar(_, i=i, c=cantidad, pr=precio):
+                def aplicar(i=i, c=cantidad, pr=precio):
                     nueva = ventas_controller.numero_valido(c.value, 0)
                     nuevo_precio = 0 if tipo == "REMISION" else ventas_controller.numero_valido(pr.value)
                     if nueva is None or nuevo_precio is None or nuevo_precio < 0:
@@ -360,20 +433,20 @@ def facturas(contexto: Contexto) -> Seccion:
                     pintar()
                     pagina.update()
 
-                def quitar(_, i=i):
+                def quitar(i=i):
                     productos.pop(i)
                     pintar()
                     pagina.update()
 
                 tabla_lineas.rows.append(ft.DataRow(cells=[
-                    ft.DataCell(ft.Text(str(p.get("id", "-")))),
-                    ft.DataCell(ft.Text(p.get("nombre", "Sin nombre"))),
-                    ft.DataCell(cantidad), ft.DataCell(precio),
-                    ft.DataCell(ft.Text(f"${float(p.get('subtotal', 0) or 0):,.2f}")),
-                    ft.DataCell(ft.Row([
-                        ft.IconButton(icon=ft.Icons.SAVE, tooltip="Aplicar línea", on_click=aplicar),
-                        ft.IconButton(icon=ft.Icons.DELETE_OUTLINE, tooltip="Quitar línea", on_click=quitar),
-                    ], tight=True)),
+                    ft.DataCell(ft.Text(str(p.get("id", "-")), color=TINTA_SUAVE)),
+                    ft.DataCell(ft.Text(p.get("nombre", "Sin nombre"), weight=ft.FontWeight.W_600)),
+                    ft.DataCell(cantidad),
+                    *([ft.DataCell(precio), ft.DataCell(ft.Text(_dinero(p.get("subtotal")), weight=ft.FontWeight.W_600))]
+                      if con_precio else []),
+                    ft.DataCell(ft.Row([boton_icono(ft.Icons.CHECK, "Aplicar línea", aplicar, AZUL),
+                                        boton_icono(ft.Icons.DELETE_OUTLINE, "Quitar línea", quitar, COLOR_BORRAR)],
+                                       tight=True)),
                 ]))
             recalcular()
 
@@ -439,19 +512,33 @@ def facturas(contexto: Contexto) -> Seccion:
                 abrir(tipo, numero)  # vuelve a solo lectura con lo guardado
 
         pintar()
-        mostrar(ft.Container(expand=True, padding=20, content=ft.Column([
-            ft.Row([ft.Text(f"Editando {tipo.lower()} #{numero}", size=20, weight="bold"),
-                    ft.Button("Cancelar", icon=ft.Icons.CLOSE, on_click=lambda _: abrir(tipo, numero))],
-                   alignment=ft.MainAxisAlignment.SPACE_BETWEEN),
-            ft.Row([fecha, tercero, ft.Button("Buscar cliente/proveedor", on_click=buscar_tercero)], wrap=True),
-            ft.Row([metodo_pago, recibido, cambio, tipo_remision], wrap=True),
-            notas,
-            ft.Row([ft.Button("Agregar producto", icon=ft.Icons.ADD, on_click=lambda _: abrir_dialogo(
-                        buscar_producto_view(pagina, agregar, mostrar_precio=tipo != "REMISION",
-                                             usuario=usuario, exigir=contexto.exigir))),
-                    ft.Button("Guardar actualización", icon=ft.Icons.SAVE, on_click=guardar), total]),
-            ft.Column([ft.Row([tabla_lineas], scroll=ft.ScrollMode.AUTO)], expand=True, scroll=ft.ScrollMode.AUTO),
-        ], expand=True, spacing=12, scroll=ft.ScrollMode.AUTO)), "edicion")
+        etiqueta_tipo = _NOMBRE_TIPO[tipo]
+        agregar_producto = ft.OutlinedButton("Agregar producto", icon=ft.Icons.ADD, on_click=lambda _: abrir_dialogo(
+            buscar_producto_view(pagina, agregar, mostrar_precio=tipo != "REMISION", usuario=usuario, exigir=contexto.exigir)))
+        mostrar(ft.Column([
+            ft.Row([ft.Text(f"Editando {etiqueta_tipo.lower()} #{numero}", size=24, weight=ft.FontWeight.BOLD, color=TINTA),
+                    etiqueta("Edición", AZUL, AZUL_SUAVE), ft.Container(expand=True),
+                    ft.OutlinedButton("Cancelar", icon=ft.Icons.CLOSE, on_click=lambda _: abrir(tipo, numero)),
+                    boton_principal("Guardar cambios", ft.Icons.SAVE, guardar)],
+                   spacing=8, vertical_alignment=ft.CrossAxisAlignment.CENTER),
+            ft.Column([
+                panel(ft.Column([
+                    ft.Row([fecha, tercero, ft.OutlinedButton("Buscar cliente/proveedor", icon=ft.Icons.SEARCH,
+                                                              on_click=buscar_tercero)],
+                           wrap=True, spacing=12, vertical_alignment=ft.CrossAxisAlignment.CENTER),
+                    ft.Row([metodo_pago, recibido, cambio, tipo_remision], wrap=True, spacing=12),
+                    notas], spacing=12)),
+                ft.Row([ft.Text("Productos", size=16, weight=ft.FontWeight.BOLD, color=TINTA), agregar_producto],
+                       alignment=ft.MainAxisAlignment.SPACE_BETWEEN),
+                panel(ft.Column([ft.Row([tabla_lineas]), sin_lineas]), padding=0),
+                ft.Row([ft.Container(expand=True), panel(ft.Column([
+                    ft.Row([ft.Text("Total anterior", size=13, color=TINTA_SUAVE),
+                            ft.Text(_dinero(anterior) if tipo != "REMISION" else "-", size=13, color=TINTA_SUAVE)],
+                           alignment=ft.MainAxisAlignment.SPACE_BETWEEN),
+                    ft.Text("Total nuevo", size=13, color=TINTA_SUAVE), total, diferencia],
+                    spacing=4, horizontal_alignment=ft.CrossAxisAlignment.END), width=340)]),
+            ], expand=True, scroll=ft.ScrollMode.AUTO, spacing=12),
+        ], expand=True, spacing=12), "edicion")
 
     # ================== TECLADO ==================
     def teclado(e) -> bool:
@@ -463,6 +550,8 @@ def facturas(contexto: Contexto) -> Seccion:
             crear_informe()
         elif estado["vista"] == "detalle" and e.key == "Escape":
             cargar()
+        elif estado["vista"] == "detalle" and e.key == "E" and acciones_permitidas(estado["doc"])["editar"]:
+            pedir_edicion()
         else:
             return False
         return True
