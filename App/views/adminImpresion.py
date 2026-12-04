@@ -2,6 +2,7 @@
 
 import flet as ft
 
+from models import configModel
 from ui.componentes import etiqueta, panel
 from ui.tema import AZUL, AZUL_SUAVE, BORDE, COLOR_BORRAR, FONDO, RADIO, TINTA, TINTA_SUAVE
 from utils import impresora
@@ -26,7 +27,7 @@ class Impresion:
 
     def __init__(self, pagina: ft.Page, notificar):
         self._pagina, self._notificar = pagina, notificar
-        self._nombre, self._cargado = "", False
+        self._nombre, self._cargado, self._impresoras = "", False, []
         self._lista = ft.Column(spacing=8)
         self._papel = ft.Dropdown(label="Papel", width=340, on_select=self._pintar, options=[
             ft.dropdown.Option(key=c, text=t) for c, t in impresora.PAPELES.items()])
@@ -62,7 +63,14 @@ class Impresion:
 
     def cargar(self) -> None:
         """Relee las impresoras siempre; el diseño solo la primera vez, para no borrar lo que se está cambiando."""
+        try:
+            self._impresoras = impresora.instaladas()
+        except Exception as err:
+            print(f"No se pudieron leer las impresoras: {err}")
+            self._notificar(self._pagina, "Windows no entregó la lista de impresoras.", error=True)
         if not self._cargado:
+            if not configModel.cargada():
+                raise ConnectionError("sin conexión a la base de datos")
             self._nombre, self._papel.value = impresora.de_este_equipo()
             guardado = impresora.diseno()
             self._mensaje.value, self._pie.value = guardado["mensaje"], guardado["pie"]
@@ -70,12 +78,11 @@ class Impresion:
                 casilla.value = guardado[clave]
             self._cargado = True
         self._logo.src = logo_ui()
-        self._impresoras = impresora.instaladas()
         self._pintar()
 
     def _diseno(self) -> dict:
         return {"mensaje": (self._mensaje.value or "").strip(), "pie": (self._pie.value or "").strip(),
-                "papel": self._papel.value, **{c: bool(casilla.value) for c, casilla in self._casillas.items()}}
+                "papel": self._papel.value or "58", **{c: bool(casilla.value) for c, casilla in self._casillas.items()}}
 
     def _elegir(self, nombre: str) -> None:
         self._nombre = nombre
@@ -97,7 +104,7 @@ class Impresion:
         for p in self._impresoras:
             marcas = [etiqueta(t, c) for si, t, c in (
                 (p["predeterminada"], "Predeterminada de Windows", TINTA_SUAVE),
-                (p["virtual"], "Virtual: no imprime en papel", TINTA_SUAVE),
+                (p["virtual"], "Virtual: al vender se ofrece el PDF", TINTA_SUAVE),
                 (p["desconectada"], "Desconectada", COLOR_BORRAR)) if si]
             opciones.append(self._opcion(p["nombre"], p["nombre"], marcas))
         if self._nombre and self._nombre not in [p["nombre"] for p in self._impresoras]:
@@ -113,8 +120,12 @@ class Impresion:
         self._pagina.update()
 
     def guardar(self, e=None) -> None:
+        if not self._cargado:  # lo que se ve son valores por defecto: guardarlos borraría los de todas las cajas
+            self._notificar(self._pagina, "No se leyó la configuración. Toca Recargar (F5) y vuelve a intentar.", error=True)
+            return
         try:
-            impresora.guardar(self._nombre, self._papel.value, self._diseno())
+            estilo = self._diseno()
+            impresora.guardar(self._nombre, estilo["papel"], estilo)
         except Exception as err:
             print(f"No se pudo guardar la impresión: {err}")
             self._notificar(self._pagina, "No se pudo guardar (¿base de datos sin conexión?).", error=True)
@@ -124,10 +135,11 @@ class Impresion:
     def probar(self, e=None) -> None:
         """Imprime el ticket de la vista previa con lo que hay en pantalla, aunque no esté guardado."""
         estilo, nombre = self._diseno(), self._nombre
+        texto = _crear_texto_ticket(**_MUESTRA, diseno=estilo)
 
         def imprimir():  # en otro hilo: una impresora virtual abre su ventana y congelaría el POS
             destino = nombre or _buscar_impresora_xprinter()
-            if impresora.imprimir(_crear_texto_ticket(**_MUESTRA, diseno=estilo), destino, estilo):
+            if impresora.imprimir(texto, destino, estilo, virtual=True):
                 self._notificar(self._pagina, f"Prueba enviada a {destino}.")
             else:
                 self._notificar(self._pagina, f"No se pudo imprimir en {destino}. Revisa que esté encendida.", error=True)

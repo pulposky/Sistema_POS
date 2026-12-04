@@ -388,6 +388,8 @@ def admin_panel_view(contexto: Contexto) -> Seccion:
 
     def cargar_negocio():
         nonlocal logo_nuevo, negocio_cargado
+        if not configModel.cargada():  # los valores por defecto no se pueden mostrar como si fueran los guardados
+            raise ConnectionError("sin conexión a la base de datos")
         guardado = configModel.todas()
         for clave, campo in campos_negocio.items():
             campo.value = guardado[clave]
@@ -402,6 +404,9 @@ def admin_panel_view(contexto: Contexto) -> Seccion:
             pagina.update()
 
     def guardar_negocio(e=None):
+        if not negocio_cargado:  # con los campos vacíos se borrarían los datos guardados
+            mostrar_notificacion(pagina, "No se leyeron los datos. Toca Recargar (F5) y vuelve a intentar.", error=True)
+            return
         valores = {clave: campo.value.strip() for clave, campo in campos_negocio.items()}
         if not valores["nombre_negocio"]:
             mostrar_notificacion(pagina, "El nombre del negocio es obligatorio.", error=True)

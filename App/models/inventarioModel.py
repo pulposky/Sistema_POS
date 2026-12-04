@@ -8,14 +8,13 @@ from database.bd import conectar
 
 def obtener_informe_inventario():
     """Todos los productos con sus movimientos (entradas, compras, ventas y remisiones activas)
-    y su stock actual, que es el mismo que usa Vender. Lista vacía si no hay conexión."""
+    y su stock actual, que es el mismo que usa Vender. Lanza ConnectionError sin conexión."""
 
     # Conecta a la base de datos
     conexion = conectar()
 
-    # Si la conexión falla, retorna lista vacía
     if not conexion:
-        return []
+        raise ConnectionError("sin conexión a la base de datos")
 
     # Cursor diccionario para acceder a columnas por nombre
     cursor = conexion.cursor(dictionary=True)

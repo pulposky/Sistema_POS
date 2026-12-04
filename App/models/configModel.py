@@ -1,5 +1,7 @@
 """Configuración del negocio (tabla pos_config) con caché en memoria."""
 
+import time
+
 from database.bd import conectar
 
 DEFECTOS = {
@@ -17,18 +19,25 @@ DEFECTOS = {
 }
 
 _cache = None
+_leida = None  # cuándo se leyó de la base
+_SEGUNDOS_CACHE = 60  # lo que tarda en verse aquí un cambio hecho en otra caja
 
 
 def _cargar():
-    global _cache
-    if _cache is None:
+    global _cache, _leida
+    vencida = _leida is not None and time.monotonic() - _leida > _SEGUNDOS_CACHE
+    if _cache is None or vencida:
         conexion = conectar()
-        if conexion is None:  # sin base: defectos, sin cachear para reintentar luego
-            return dict(DEFECTOS)
+        if conexion is None:
+            if _cache is None:  # sin base: defectos, sin cachear para reintentar luego
+                return dict(DEFECTOS)
+            _leida = time.monotonic()  # se sigue con lo último leído
+            return _cache
         try:
             cursor = conexion.cursor()
             cursor.execute("SELECT clave, valor FROM pos_config")
             _cache = {**DEFECTOS, **{c: v for c, v in cursor.fetchall() if v is not None}}
+            _leida = time.monotonic()
         finally:
             conexion.close()
     return _cache
@@ -36,6 +45,12 @@ def _cargar():
 
 def obtener(clave, defecto=None):
     return _cargar().get(clave, defecto)
+
+
+def cargada() -> bool:
+    """False si la base no respondió y solo hay valores por defecto: guardarlos borraría los reales."""
+    _cargar()
+    return _cache is not None
 
 
 def todas():

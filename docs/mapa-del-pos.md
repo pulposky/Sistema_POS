@@ -59,6 +59,7 @@ Son las partes que hay que tocar con más cuidado:
 - **Bitácora** (`bitacoraModel`, tabla `pos_bitacora`): queda quién hizo qué (anular, descuentos, venta sin stock, crédito, reimprimir, clave de admin usada...). Se ve y se exporta a Excel en Admin.
 - **Bloqueo de login** (`loginModel`, tabla `pos_bloqueo_login`): 5 claves malas seguidas bloquean al usuario 15 minutos.
 - **Datos del negocio** (Admin, `configModel`, tabla `pos_config`): nombre, NIT, dirección, teléfono y logo salen en el ticket y los PDF (`utils/marca.py`). Sin logo se usa `assets/logo_generico.png`.
+- **Impresión** (Admin, `views/adminImpresion.py`, `utils/impresora.py`): la impresora y el papel se guardan por computador (`impresora_<EQUIPO>`, `papel_<EQUIPO>` en `pos_config`); el diseño del ticket (`ticket_*`) es común. El texto lo arma `generarFactura._crear_texto_ticket`.
 
 ## Búsqueda y cotizaciones
 

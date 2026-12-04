@@ -57,7 +57,7 @@ inventario y los clientes se mantienen **sincronizados** entre el mostrador y la
 ## 💡 Beneficios
 
 - ⚡ **Caja ultrarrápida** — Todo el flujo de venta funciona con atajos de teclado (F1–F9): buscar cliente, agregar producto, facturar, entregar reservas y más.
-- 📦 **Inventario siempre exacto** — El stock se calcula en tiempo real sumando entradas y compras y restando ventas y remisiones.
+- 📦 **Inventario siempre exacto** — Cada venta, compra, entrada y remisión actualiza el stock al guardarse.
 - 🧾 **Documentos profesionales** — Facturas, comprobantes de compra y remisiones en **PDF de 58 mm** y **ticket térmico** para impresoras de recibos.
 - 🌐 **Un solo inventario para web y tienda** — Las reservas del Marketplace se convierten en ventas presenciales con un clic.
 - 👥 **Multiusuario con roles** — Administrador y Facturador, con contraseñas **cifradas con bcrypt**.
@@ -90,9 +90,9 @@ inventario y los clientes se mantienen **sincronizados** entre el mostrador y la
 - Impresión y consulta de remisiones históricas.
 
 ### 📦 Inventario
-- **Stock calculado en tiempo real** (entradas + compras − ventas − remisiones).
-- Recarga instantánea (F5).
-- Exportación del informe completo a **Excel**.
+- Todos los productos con su stock actual y sus movimientos (entradas, compras, ventas y remisiones).
+- Búsqueda al escribir y filtro de agotados.
+- Exportación a **Excel** (F2) de lo que se ve en la lista.
 
 ### ➕ Entradas de inventario
 - Suma de stock por compras, devoluciones u otros movimientos **sin alterar precios ni costos**.
@@ -112,6 +112,7 @@ inventario y los clientes se mantienen **sincronizados** entre el mostrador y la
 - **Bitácora** de las acciones delicadas, con exportación a Excel (Admin).
 - **Caja por turno:** cada cajero abre y cierra su caja; el cierre es a ciegas (cuenta el efectivo y después ve la diferencia).
 - **Cotizaciones** con PDF (F12 en Vender), que luego se convierten en venta.
+- **Impresora y ticket** (Admin → Impresión): cada computador elige su impresora y su papel (58 mm, 80 mm u hoja normal); el diseño del ticket es el mismo en todas las cajas.
 - **Acceso asistido:** lo que un usuario no tiene permitido (Entradas, Admin, anular o editar facturas, crear
   productos...) solicita la **contraseña de un administrador** antes de continuar; 5 claves falladas bloquean
   la petición 5 minutos.
@@ -273,7 +274,7 @@ Pensado para operar sin soltar el teclado, como en una caja de supermercado.
 
 - **Sistema operativo:** Windows (por la impresión térmica directa y el empaquetado `.exe`).
 - **Requisitos:** Python 3.10+ y un servidor **MySQL** local (Laragon, XAMPP, etc.).
-- **Opcional:** impresora térmica de recibos **XPrinter XP-58C** (o compatible de 58 mm).
+- **Opcional:** impresora térmica de recibos de 58 u 80 mm (ESC/POS), o una impresora normal. Se elige en Admin → Impresión; si no se elige ninguna, el POS busca una XPrinter.
 
 ---
 

@@ -1,6 +1,7 @@
 # Impresora por equipo y diseño del ticket. Ejecutar: .venv\Scripts\python tests\test_impresora.py
 import os
 import sys
+from types import SimpleNamespace
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'App'))
 from models import configModel
@@ -40,8 +41,15 @@ assert guardado[f"impresora_{impresora.EQUIPO}"] == "EPSON" and guardado["ticket
 assert all(len(clave) <= 40 for clave in guardado)  # pos_config.clave es VARCHAR(40)
 configModel._cache.update(guardado)
 enviado = []
+puerto = {"EPSON": "USB001", "PDF": "PORTPROMPT:"}
+impresora.win32print = SimpleNamespace(
+    OpenPrinter=lambda n: n, ClosePrinter=lambda h: None,
+    GetPrinter=lambda h, nivel: {"pPortName": puerto[h], "pDriverName": h})
 impresora._imprimir_termica = lambda nombre, datos: enviado.append(nombre)
 assert gf.imprimir_ticket_termico("hola") is True and enviado == ["EPSON"]
+# Una virtual abre una ventana para guardar: al cobrar se salta (el POS ofrece el PDF); la prueba sí la usa
+assert gf.imprimir_ticket_termico("hola", "PDF") is False and enviado == ["EPSON"]
+assert impresora.imprimir("hola", "PDF", estilo, virtual=True) and enviado == ["EPSON", "PDF"]
 
 
 def falla(*a):
@@ -49,5 +57,13 @@ def falla(*a):
 
 
 impresora._imprimir_termica = falla
-assert gf.imprimir_ticket_termico("hola") is False  # una venta guardada nunca se cae por la impresora
+assert gf.imprimir_ticket_termico("hola") is False and gf.imprimir_ticket_termico("hola", "otra") is False  # una venta guardada nunca se cae por la impresora
+
+# La configuración se relee cada minuto (cambios de otra caja) y, sin base, sigue con lo último leído
+configModel._leida = -1000.0
+configModel.conectar = lambda: None
+configModel._cache = {**configModel.DEFECTOS, "ticket_mensaje": "Vuelva pronto"}
+assert configModel.obtener("ticket_mensaje") == "Vuelva pronto" and configModel.cargada()
+configModel._cache = None  # nunca se leyó: defectos, pero avisa que no son los guardados
+assert configModel.obtener("ticket_mensaje") == "Gracias por su compra" and not configModel.cargada()
 print("OK")

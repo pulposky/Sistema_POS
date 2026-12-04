@@ -66,21 +66,27 @@ def inventario(contexto: Contexto) -> Seccion:
         pagina.update()
 
     def cargar_productos():
-        """Vuelve a leer la base y aplica los filtros de ahora."""
+        """Vuelve a leer la base y aplica los filtros de ahora. False si no se pudo."""
         nonlocal productos
         try:
             productos = [dict(p, _texto=normalizar(f"{p.get('codigo') or ''} {p.get('nombre') or ''} "
                                                    f"{p.get('categoria') or ''}"))
                          for p in obtener_informe_inventario()]
             filtrar()
+            return True
         except Exception as e:
             cantidad_productos.value = "No se pudo cargar el inventario"
             aviso(pagina, f"No se pudo cargar el inventario: {e}", "error")
+            return False
 
     def exportar_excel():
         """Guarda como .xlsx la lista con los filtros de ahora, con datos recientes."""
+        if not cargar_productos():
+            return
+        if not filtrados():
+            aviso(pagina, "No hay productos para exportar.", "info")
+            return
         try:
-            cargar_productos()
             ruta = crear_informe_inventario(filtrados())
             aviso(pagina, f"Excel generado en: {ruta}", "exito")
         except Exception as error:

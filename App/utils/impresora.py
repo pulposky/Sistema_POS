@@ -16,6 +16,12 @@ _PUNTOS = {"58": 384, "80": 576}  # ancho imprimible del cabezal a 203 ppp
 OPCIONES = ("logo", "nit", "direccion", "telefono", "cliente", "cajero", "codigo", "total_grande", "cortar")
 
 
+def _es_virtual(p: dict) -> bool:
+    """True si no imprime en papel (PDF, OneNote...): suelen abrir una ventana para guardar."""
+    return any(v in f"{p['pPortName']} {p['pDriverName']}".lower()
+               for v in ("nul:", "portprompt", "onenote", "print to pdf", "virtual", "xps document"))
+
+
 def instaladas() -> list[dict]:
     """Todas las impresoras de Windows: nombre, predeterminada, virtual (guarda un archivo) y desconectada."""
     try:
@@ -26,22 +32,23 @@ def instaladas() -> list[dict]:
     return [{
         "nombre": p["pPrinterName"],
         "predeterminada": p["pPrinterName"] == predeterminada,
-        "virtual": any(v in f"{p['pPortName']} {p['pDriverName']}".lower()
-                       for v in ("nul:", "portprompt", "onenote", "print to pdf", "virtual", "xps document")),
+        "virtual": _es_virtual(p),
         "desconectada": bool(p["Attributes"] & win32print.PRINTER_ATTRIBUTE_WORK_OFFLINE),
     } for p in win32print.EnumPrinters(tipo, None, 2)]
 
 
 def de_este_equipo() -> tuple[str, str]:
     """(nombre, papel) guardados para este computador; nombre vacío = buscar una XPrinter."""
-    papel = configModel.obtener(f"papel_{EQUIPO}", "58")
-    return configModel.obtener(f"impresora_{EQUIPO}", "") or "", papel if papel in PAPELES else "58"
+    guardado = configModel.todas()
+    papel = guardado.get(f"papel_{EQUIPO}")
+    return guardado.get(f"impresora_{EQUIPO}") or "", papel if papel in PAPELES else "58"
 
 
 def diseno() -> dict:
     """Diseño guardado del ticket, con el papel de este equipo."""
-    return {"mensaje": configModel.obtener("ticket_mensaje", ""), "pie": configModel.obtener("ticket_pie", ""),
-            "papel": de_este_equipo()[1], **{o: configModel.obtener(f"ticket_{o}", "1") == "1" for o in OPCIONES}}
+    guardado = configModel.todas()
+    return {"mensaje": guardado.get("ticket_mensaje", ""), "pie": guardado.get("ticket_pie", ""),
+            "papel": de_este_equipo()[1], **{o: guardado.get(f"ticket_{o}", "1") == "1" for o in OPCIONES}}
 
 
 def guardar(nombre: str, papel: str, nuevo: dict) -> None:
@@ -55,13 +62,17 @@ def columnas(papel: str) -> int:
 
 
 def _logo(ancho: int):
-    """Logo del negocio en blanco y negro, del ancho pedido."""
-    from PIL import Image
+    """Logo del negocio en blanco y negro, centrado en el ancho pedido y de máximo 240 puntos de alto
+    (las térmicas económicas fallan con bloques de más de 255)."""
+    from PIL import Image, ImageOps
     with Image.open(datos_negocio()["logo"]) as original:
         imagen = original.convert("RGBA")
     fondo = Image.new("RGBA", imagen.size, "white")
     imagen = Image.alpha_composite(fondo, imagen).convert("L")
-    return imagen.resize((ancho, max(1, round(imagen.height * ancho / imagen.width)))).convert("1")
+    imagen = ImageOps.contain(imagen, (ancho, 240))
+    lienzo = Image.new("L", (ancho, imagen.height), "white")
+    lienzo.paste(imagen, ((ancho - imagen.width) // 2, 0))
+    return lienzo.convert("1")
 
 
 def datos_termica(texto: str, estilo: dict, con_logo: bool) -> bytes:
@@ -114,11 +125,14 @@ def _imprimir_hoja(nombre: str, texto: str, estilo: dict, con_logo: bool, archiv
         lienzo.StartPage()
         y = margen
         if con_logo and estilo["logo"]:
-            from PIL import ImageWin
-            imagen = _logo(400)
-            alto = round(ppp * imagen.height / imagen.width)
-            ImageWin.Dib(imagen.convert("RGB")).draw(lienzo.GetHandleOutput(), (margen, y, margen + ppp, y + alto))
-            y += alto + ppp // 8
+            try:
+                from PIL import ImageWin
+                imagen = _logo(240)
+                alto = round(ppp * imagen.height / imagen.width)
+                ImageWin.Dib(imagen.convert("RGB")).draw(lienzo.GetHandleOutput(), (margen, y, margen + ppp, y + alto))
+                y += alto + ppp // 8
+            except Exception as err:
+                print(f"No se pudo preparar el logo del ticket: {err}")  # el ticket sale igual, sin logo
         for linea in texto.split("\r\n"):
             es_total = estilo["total_grande"] and linea.startswith("TOTAL:")
             paso = ppp // (4 if es_total else 6)
@@ -138,13 +152,27 @@ def _imprimir_hoja(nombre: str, texto: str, estilo: dict, con_logo: bool, archiv
             y += paso
         lienzo.EndPage()
         lienzo.EndDoc()
+    except Exception:
+        try:
+            lienzo.AbortDoc()  # que no quede media hoja en la cola
+        except Exception:
+            pass
+        raise
     finally:
         lienzo.DeleteDC()
 
 
-def imprimir(texto: str, nombre: str, estilo: dict, con_logo: bool = True) -> bool:
-    """Imprime el ticket; False si no se pudo (nunca lanza)."""
+def imprimir(texto: str, nombre: str, estilo: dict, con_logo: bool = True, virtual: bool = False) -> bool:
+    """Imprime el ticket; False si no se pudo (nunca lanza). Las impresoras virtuales se saltan salvo que se
+    pidan: su ventana de guardar congelaría el cobro, y sin impresora el POS ya ofrece el PDF."""
     try:
+        if not virtual:
+            abierta = win32print.OpenPrinter(nombre)
+            try:
+                if _es_virtual(win32print.GetPrinter(abierta, 2)):
+                    return False
+            finally:
+                win32print.ClosePrinter(abierta)
         if estilo["papel"] == "hoja":
             _imprimir_hoja(nombre, texto, estilo, con_logo)
         else:
