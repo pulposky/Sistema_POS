@@ -196,7 +196,7 @@ guardar = next(c for c in recorrer(d) if isinstance(c, ft.Button) and any(
     isinstance(t, ft.Text) and "Guardar" in t.value for t in recorrer(c)))
 precio.value = "x"
 guardar.on_click(None)
-assert hay(d, "deben ser números válidos") and not guardados
+assert hay(d, "deben ser números") and not guardados
 precio.value = "3.000"
 guardar.on_click(None)
 assert guardados[0]["precio"] == 3000 and bitacora[0][0][:2] == (7, "cambiar_precio")

@@ -8,7 +8,7 @@ from models.adminModel import UMBRAL_STOCK_BAJO
 from models.ventasModel import actualizar_producto, buscar_candidatos, listar_categorias, obtener_presentaciones
 from ui.componentes import boton_accion, etiqueta, panel, vacio
 from ui.tema import AZUL, BORDE, COLOR_BORRAR, COLOR_PENDIENTE, FONDO, RADIO, RADIO_PANEL, TINTA, TINTA_SUAVE
-from utils.montos import leer_monto
+from utils.montos import leer_cantidad, leer_monto
 from utils.notificaciones import mostrar_notificacion
 from utils.textoBusqueda import MAXIMO, ordenar
 
@@ -478,9 +478,11 @@ def buscar_producto_view(pagina: ft.Page, agregar_producto_a_tabla, mostrar_prec
             producto_datos_editables['nombre'] = campo_nombre.value.strip()
             producto_datos_editables['unidad'] = campo_unidad.value.strip()
             producto_datos_editables['precio'] = leer_monto(campo_precio.value)
-            producto_datos_editables['stock'] = ventas_controller.numero_valido(campo_stock.value)
+            producto_datos_editables['stock'] = leer_cantidad(campo_stock.value)
             if None in (producto_datos_editables['precio'], producto_datos_editables['stock']):
-                raise ValueError("Precio y stock deben ser números válidos")
+                raise ValueError("Precio y stock deben ser números; el stock, sin puntos de miles")
+            if producto_datos_editables['precio'] < 0:
+                raise ValueError("El precio no puede ser negativo")
             producto_datos_editables['descripcion'] = campo_descripcion.value.strip()
             producto_datos_editables['categoria'] = campo_categoria.value or producto_datos_editables.get('categoria') or 'Otros'
 
@@ -499,6 +501,10 @@ def buscar_producto_view(pagina: ft.Page, agregar_producto_a_tabla, mostrar_prec
             mostrar_cantidad()
         except ValueError as err:
             mostrar_error(str(err))
+            pagina.update()
+        except Exception as err:
+            print(f"Error al guardar el producto: {err}")
+            mostrar_error("No se pudo guardar el producto (¿base de datos sin conexión?).")
             pagina.update()
 
     def volver_a_resultados():

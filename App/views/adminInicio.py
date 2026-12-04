@@ -154,7 +154,7 @@ def _stock_bajo(productos: list[dict], ver_stock_bajo) -> ft.Container:
     return _bloque("Stock bajo", [
         _ayuda(f"{_plural(cuantos, 'producto', 'productos')} por reponer, {_plural(agotados, 'agotado', 'agotados')}"),
         *[ft.Row([_recortado(p["nombre"], expand=True),
-                  etiqueta("Agotado", COLOR_BORRAR) if p["stock"] <= 0 else etiqueta(f"Quedan {p['stock']}")], spacing=8)
+                  etiqueta("Agotado", COLOR_BORRAR) if p["stock"] <= 0 else etiqueta(f"Quedan {float(p['stock']):g}")], spacing=8)
           for p in productos],
     ], ft.TextButton("Ver todos", on_click=lambda e: ver_stock_bajo()))
 

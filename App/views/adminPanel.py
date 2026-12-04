@@ -304,14 +304,14 @@ def admin_panel_view(contexto: Contexto) -> Seccion:
         return str(p.get("estado", "")).strip().lower() == "activo"
 
     def fila_producto(p):
-        stock = int(float(p.get("stock") or 0))
+        stock = float(p.get("stock") or 0)
         return ft.DataRow(cells=[
             ft.DataCell(ft.Text(str(p.get("codigo", "-")))),
             ft.DataCell(ft.Container(ft.Text(str(p.get("nombre", "-")), max_lines=2, overflow=ft.TextOverflow.ELLIPSIS,
                                              weight=ft.FontWeight.W_600), width=300)),
             ft.DataCell(ft.Text(str(p.get("categoria") or "-"))),
             ft.DataCell(ft.Text(plata(p.get("precio")))),
-            ft.DataCell(ft.Text(f"{stock:,} {p.get('unidad') or ''}".strip(),
+            ft.DataCell(ft.Text(f"{stock:,.10g} {p.get('unidad') or ''}".strip(),
                                 color=COLOR_BORRAR if stock <= 0 else None)),
             ft.DataCell(etiqueta("Activo", COLOR_COBRAR) if es_activo(p) else etiqueta("Inactivo")),
             ft.DataCell(ft.Row([

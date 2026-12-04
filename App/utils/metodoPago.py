@@ -84,6 +84,9 @@ def metodo_pago_view(pagina: ft.Page, total, callback, exigir=None):
         # Medio peso de margen: un total con centavos se paga con el valor que se ve
         if metodo_actual != "Credito" and total - efectivo - transferencia > 0.5:
             return "Falta dinero"
+        # El cambio sale del efectivo: si la transferencia se pasa del total, la caja quedaría en negativo
+        if metodo_actual == "Mixto" and transferencia - total > 0.5:
+            return "Transferencia mayor al total"
         return None
 
     def pintar():
@@ -118,7 +121,8 @@ def metodo_pago_view(pagina: ft.Page, total, callback, exigir=None):
                 texto_resultado.value, valor_resultado.value = error, "—"
             else:
                 diferencia = efectivo + transferencia - total
-                texto_resultado.value = "Falta" if error else "Cambio"
+                texto_resultado.value = ("Sobra en la transferencia" if error == "Transferencia mayor al total"
+                                         else "Falta" if error else "Cambio")
                 valor_resultado.value = f"${abs(diferencia) if error else max(diferencia, 0):,.0f}"
         boton_confirmar.disabled = error is not None
         boton_confirmar.icon = ft.Icons.BLOCK if error else ft.Icons.CHECK

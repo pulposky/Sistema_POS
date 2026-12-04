@@ -39,7 +39,12 @@ def login_view(pagina: ft.Page, al_entrar) -> Seccion:
         if not password.value:
             mostrar_error("Escribe tu contraseña.", password)
             return
-        resultado = loginModel.iniciar_sesion(usuario.value, password.value)
+        try:
+            resultado = loginModel.iniciar_sesion(usuario.value, password.value)
+        except Exception as err:
+            print(f"Error al iniciar sesión: {err}")
+            mostrar_error("No hay conexión con la base de datos. Revisa que MySQL esté encendido.", password)
+            return
         if resultado:
             al_entrar(resultado)
         elif loginModel.ultimo_bloqueo:

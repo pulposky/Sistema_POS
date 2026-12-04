@@ -265,6 +265,9 @@ def eliminar_usuario(id_usuario):
         raise ValueError("Sin conexión a la base de datos.")
     try:
         cursor = conexion.cursor()
+        cursor.execute("SELECT id_turno FROM pos_turno_caja WHERE id_usuario = %s AND estado = 'ABIERTO'", (id_usuario,))
+        if cursor.fetchall():
+            raise ValueError("No se puede eliminar: el usuario tiene una caja abierta. Ciérrala primero.")
         # Permisos y bloqueo del usuario se van con él (misma transacción)
         cursor.execute("DELETE FROM pos_permisos WHERE id_usuario = %s", (id_usuario,))
         cursor.execute(

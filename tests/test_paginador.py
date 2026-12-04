@@ -26,4 +26,7 @@ p.mostrar([1, 2])
 assert valores() == ["1", "2"] and not p.barra.visible
 p.mostrar([])
 assert tabla.rows == [] and not p.barra.visible
+from utils.montos import leer_cantidad
+assert leer_cantidad("2.5") == leer_cantidad("2,5") == 2.5 and leer_cantidad("1000") == 1000 and leer_cantidad("230.00") == 230
+assert leer_cantidad("2.500") is leer_cantidad("1,000") is leer_cantidad("x") is leer_cantidad("nan") is None  # ambiguas o no válidas
 print("OK")

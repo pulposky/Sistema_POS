@@ -12,7 +12,7 @@ no son válidos, para que la vista solo tenga que mostrarlo.
 
 from models import adminModel, bitacoraModel, loginModel, permisosModel
 from models.usuariosModel import crear_usuario
-from utils.montos import leer_monto
+from utils.montos import leer_cantidad, leer_monto
 from utils.permisos import CATALOGO
 from utils.roles import es_administrador
 
@@ -218,9 +218,9 @@ def guardar_producto(datos, id_producto=None):
     if precio < 0:
         raise ValueError("El precio no puede ser negativo.")
 
-    stock = leer_monto(datos.get("stock") or "0")
+    stock = leer_cantidad(datos.get("stock") or "0")
     if stock is None:
-        raise ValueError("El stock debe ser un número.")
+        raise ValueError("El stock debe ser un número sin puntos de miles (1000 o 2.5).")
 
     # Unidad y categoría por defecto si el formulario no los envía.
     producto = {

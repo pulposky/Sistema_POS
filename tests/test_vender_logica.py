@@ -374,6 +374,10 @@ def test_montos_con_separador_de_miles():
     p.tecla("Numpad Enter")
     pago = p.recibidos[0][1]
     assert (pago["transferencia"], pago["efectivo"], pago["cambio"]) == (50000, 40000, 2500)
+    # Transferencia mayor al total: el cambio saldría de una caja sin efectivo
+    p = Pago(10000); p.tecla("F5"); p.escribir("transferencia", "12000")
+    assert p.boton.disabled and "Sobra en la transferencia" in p.textos() and "$2,000" in p.textos()
+    p.tecla("Enter"); assert not p.recibidos
     # Lo escrito en Mixto no cuenta al volver a Efectivo
     p = Pago(1000); p.tecla("F5"); p.escribir("transferencia", "1000"); p.tecla("F1"); assert p.boton.disabled
     # Total con centavos: el botón Exacto alcanza y no da cambio negativo

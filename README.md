@@ -218,6 +218,7 @@ Pensado para operar sin soltar el teclado, como en una caja de supermercado.
 | `F8` | Crear producto o cliente |
 | `F9` | Ir a Pedidos web |
 | `F12` | Guardar como cotización |
+| En el pago: `F1`–`F6` | Efectivo, transferencia, Nequi, tarjeta, mixto o crédito (`F7`: monto exacto) |
 
 ### Compras
 
