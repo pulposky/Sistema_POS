@@ -15,12 +15,14 @@ import glob
 import os
 import shutil
 import subprocess
+from datetime import timedelta
 
 import bcrypt
 import mysql.connector
 
 # Configuración de conexión (la misma que usa todo el sistema)
 from database.bd import conectar, DB_HOST, DB_USER, DB_PASSWORD, DB_NAME, DB_PORT
+from models import cajaModel
 
 # Cantidad mínima a partir de la cual un producto se considera con stock bajo.
 UMBRAL_STOCK_BAJO = 5
@@ -30,127 +32,88 @@ UMBRAL_STOCK_BAJO = 5
 # INDICADORES (PANEL DE CONTROL)
 # =========================================================
 
+# Los 7 días de una sola lectura: hoy, ayer y el gráfico salen de aquí. En la venta
+# anterior a la caja pago_efectivo es NULL y se deduce del método.
+_SQL_DIAS = """
+    SELECT DATE(fecha) AS dia, COUNT(*) AS ventas, SUM(total) AS total,
+           SUM(IF(TIME(fecha) <= CURTIME(), total, 0)) AS hasta_esta_hora,
+           SUM(id_apartado IS NOT NULL) AS web_ventas,
+           SUM(IF(id_apartado IS NOT NULL, total, 0)) AS web_total,
+           SUM(COALESCE(pago_efectivo, IF(metodo_pago = 'Efectivo', total, 0))) AS efectivo,
+           SUM(IF(metodo_pago = 'Credito', total, 0)) AS credito
+    FROM venta
+    WHERE estado = 'ACTIVA' AND fecha >= CURDATE() - INTERVAL 6 DAY AND fecha < CURDATE() + INTERVAL 1 DAY
+    GROUP BY DATE(fecha)
+"""
+
+_SQL_MAS_VENDIDOS = """
+    SELECT p.nombre, p.unidad, SUM(d.cantidad) AS cantidad, SUM(d.subtotal) AS total
+    FROM venta v
+    JOIN detalle_venta d ON d.id_venta = v.id_venta
+    JOIN producto p ON p.id_producto = d.id_producto
+    WHERE v.estado = 'ACTIVA' AND v.fecha >= CURDATE() - INTERVAL 6 DAY AND v.fecha < CURDATE() + INTERVAL 1 DAY
+    GROUP BY p.id_producto, p.nombre, p.unidad
+    ORDER BY total DESC
+    LIMIT 5
+"""
+
+# Primero lo que más se vende: es lo que urge pedir
+_SQL_STOCK_BAJO = """
+    SELECT p.nombre, p.stock, COUNT(*) OVER () AS cuantos, SUM(p.stock <= 0) OVER () AS agotados
+    FROM producto p
+    LEFT JOIN (
+        SELECT d.id_producto, SUM(d.subtotal) AS vendido
+        FROM venta v JOIN detalle_venta d ON d.id_venta = v.id_venta
+        WHERE v.estado = 'ACTIVA' AND v.fecha >= CURDATE() - INTERVAL 30 DAY
+        GROUP BY d.id_producto
+    ) s ON s.id_producto = p.id_producto
+    WHERE p.estado = 'activo' AND p.stock <= %s
+    ORDER BY s.vendido DESC, p.stock, p.nombre
+    LIMIT 6
+"""
+
+_SQL_ULTIMAS_VENTAS = """
+    SELECT v.id_venta, v.fecha, v.total, v.metodo_pago, v.id_apartado IS NOT NULL AS web,
+           COALESCE(c.nombre, 'Consumidor final') AS cliente, COALESCE(u.nombre, '-') AS usuario
+    FROM venta v
+    LEFT JOIN clientes c ON c.id_cliente = v.id_cliente
+    LEFT JOIN usuarios u ON u.id_usuario = v.id_usuario
+    WHERE v.estado = 'ACTIVA'
+    ORDER BY v.id_venta DESC
+    LIMIT 6
+"""
+
+
 def obtener_estadisticas():
     """
-    Recopila los indicadores que se muestran en la pestaña del panel de control.
-
-    Retorna:
-        dict: Diccionario con los indicadores del sistema. Si la conexión a la
-        base de datos falla retorna un diccionario vacío.
+    Datos del tablero de inicio: 'dias' (7, el último es hoy, con ceros donde no hubo ventas),
+    'mas_vendidos', 'stock_bajo', 'cajas' y 'ultimas_ventas'. Diccionario vacío si la base falla.
     """
     conexion = conectar()
     if not conexion:
         return {}
-
-    stats = {}
     try:
         cursor = conexion.cursor(dictionary=True)
-
-        # -------- Ventas de hoy (documentos activos de la fecha actual) --------
-        cursor.execute("""
-            SELECT COUNT(*) AS documentos
-            FROM venta
-            WHERE estado = 'ACTIVA' AND DATE(fecha) = CURDATE() AND id_apartado IS NULL
-        """)
-        fila = cursor.fetchone() or {}
-        stats["ventas_hoy"] = int(fila.get("documentos", 0))
-
-        # -------- Pedidos web entregados hoy (ventas con id_apartado) --------
-        cursor.execute("""
-            SELECT COUNT(*) AS documentos, COALESCE(SUM(total), 0) AS total
-            FROM venta
-            WHERE estado = 'ACTIVA' AND DATE(fecha) = CURDATE() AND id_apartado IS NOT NULL
-        """)
-        fila = cursor.fetchone() or {}
-        stats["pedidos_web_hoy"] = int(fila.get("documentos", 0))
-        stats["pedidos_web_total_hoy"] = float(fila.get("total", 0) or 0)
-
-        # -------- Compras de hoy --------
-        cursor.execute("""
-            SELECT COUNT(*) AS documentos, COALESCE(SUM(total), 0) AS total
-            FROM compras
-            WHERE estado = 'ACTIVA' AND DATE(fecha) = CURDATE()
-        """)
-        fila = cursor.fetchone() or {}
-        stats["compras_hoy"] = int(fila.get("documentos", 0))
-        stats["compras_total_hoy"] = float(fila.get("total", 0) or 0)
-
-        # -------- Remisiones de hoy --------
-        cursor.execute("""
-            SELECT COUNT(*) AS documentos
-            FROM remision
-            WHERE estado = 'ACTIVA' AND DATE(fecha) = CURDATE()
-        """)
-        fila = cursor.fetchone() or {}
-        stats["remisiones_hoy"] = int(fila.get("documentos", 0))
-
-        # -------- Productos: totales, activos y stock bajo --------
-        cursor.execute("""
-            SELECT
-                COUNT(*) AS total,
-                COALESCE(SUM(CASE WHEN LOWER(estado) = 'activo' THEN 1 ELSE 0 END), 0) AS activos,
-                COALESCE(SUM(CASE WHEN stock <= %s THEN 1 ELSE 0 END), 0) AS stock_bajo
-            FROM producto
-        """, (UMBRAL_STOCK_BAJO,))
-        fila = cursor.fetchone() or {}
-        stats["productos_total"] = int(fila.get("total", 0))
-        stats["productos_activos"] = int(fila.get("activos", 0))
-        stats["productos_stock_bajo"] = int(fila.get("stock_bajo", 0))
-
-        # -------- Clientes y proveedores registrados --------
-        stats["clientes"] = _contar(conexion, "SELECT COUNT(*) FROM clientes")
-        stats["proveedores"] = _contar(conexion, "SELECT COUNT(*) FROM proveedores")
-
-        # -------- Usuarios por rol --------
-        cursor.execute("""
-            SELECT
-                COUNT(*) AS total,
-                COALESCE(SUM(CASE WHEN rol IN ('Admin', 'Administrador') THEN 1 ELSE 0 END), 0) AS admins,
-                COALESCE(SUM(CASE WHEN rol = 'Facturador' THEN 1 ELSE 0 END), 0) AS facturadores
-            FROM usuarios
-        """)
-        fila = cursor.fetchone() or {}
-        stats["usuarios_total"] = int(fila.get("total", 0))
-        stats["usuarios_admin"] = int(fila.get("admins", 0))
-        stats["usuarios_facturador"] = int(fila.get("facturadores", 0))
-
-        # -------- Últimas ventas registradas --------
-        cursor.execute("""
-            SELECT
-                v.id_venta,
-                v.fecha,
-                v.total,
-                v.metodo_pago,
-                v.estado,
-                COALESCE(c.nombre, '-') AS cliente,
-                COALESCE(u.nombre, '-') AS usuario
-            FROM venta v
-            LEFT JOIN clientes c ON c.id_cliente = v.id_cliente
-            LEFT JOIN usuarios u ON u.id_usuario = v.id_usuario
-            ORDER BY v.id_venta DESC
-            LIMIT 8
-        """)
-        stats["ultimas_ventas"] = cursor.fetchall()
-
+        cursor.execute("SELECT CURDATE() AS hoy")
+        hoy = cursor.fetchone()["hoy"]
+        cursor.execute(_SQL_DIAS)
+        por_dia = {f.pop("dia"): {k: float(v) for k, v in f.items()} for f in cursor.fetchall()}
+        sin_ventas = dict.fromkeys(("ventas", "total", "hasta_esta_hora", "web_ventas", "web_total",
+                                    "efectivo", "credito"), 0.0)
+        dias = [hoy - timedelta(days=n) for n in range(6, -1, -1)]
+        stats = {"dias": [{"dia": d, **por_dia.get(d, sin_ventas)} for d in dias]}
+        for clave, sql, valores in (("mas_vendidos", _SQL_MAS_VENDIDOS, ()),
+                                    ("stock_bajo", _SQL_STOCK_BAJO, (UMBRAL_STOCK_BAJO,)),
+                                    ("ultimas_ventas", _SQL_ULTIMAS_VENTAS, ())):
+            cursor.execute(sql, valores)
+            stats[clave] = cursor.fetchall()
+        stats["cajas"] = cajaModel.turnos_abiertos()
         return stats
     except Exception as error:
         print(f"Error al calcular indicadores: {error}")
-        return stats
+        return {}
     finally:
         conexion.close()
-
-
-def _contar(conexion, sql, valores=None):
-    """Ejecuta un COUNT y retorna el valor; 0 si la consulta falla."""
-    try:
-        cursor = conexion.cursor()
-        cursor.execute(sql, valores or ())
-        fila = cursor.fetchone()
-        cursor.close()
-        return int(fila[0] or 0) if fila else 0
-    except Exception as error:
-        print(f"Consulta de conteo omitida: {error}")
-        return 0
 
 
 # =========================================================

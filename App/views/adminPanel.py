@@ -1,638 +1,463 @@
 """
-Vista del Panel de Administración del sistema POS.
+Vista del Panel de Administración del sistema POS (solo administradores).
 
-Es el módulo exclusivo del administrador para administrar la aplicación.
-Se abre desde la pantalla de bienvenida mediante el botón "Administración",
-que solicita la contraseña de un administrador antes de mostrar el panel.
+Secciones: Inicio (tablero, en views/adminInicio.py), Usuarios, Productos, Negocio,
+Permisos, Bitácora y Respaldo. Cada una consulta la base solo cuando se muestra.
 
-El panel tiene 7 secciones (incluye Permisos por facturador y Bitácora con Excel):
-  - 📊 Indicadores: ventas/compras del día, productos, stock bajo,
-    clientes, proveedores, usuarios y últimas ventas.
-  - 👥 Usuarios: crear, editar (nombre/login/rol), cambiar contraseña y
-    eliminar usuarios del sistema.
-  - 📦 Productos: catálogo completo con búsqueda, alta, edición y baja.
-  - 🏪 Negocio: nombre, NIT, dirección, teléfono y logo (ticket y PDF).
-  - 💾 Respaldo: genera un archivo .sql de la base de datos con mysqldump.
-
-Atajos de teclado:
-    F5     -> Recarga los datos de la sección actual.
-    Esc cierra el diálogo abierto desde la carcasa (ui/shell.py).
+F5 recarga la sección visible; Esc cierra el diálogo abierto (ui/shell.py).
 """
-
-import flet as ft
-from datetime import datetime
 
 import os
 import shutil
+from datetime import datetime
+
+import flet as ft
 
 from controllers import adminController
-from models import bitacoraModel, configModel, permisosModel
 from database.bd import DB_HOST, DB_NAME, DB_PORT, DB_USER
-from utils.confirmacion import confirmar_view
+from models import bitacoraModel, configModel, permisosModel
+from models.adminModel import UMBRAL_STOCK_BAJO
+from models.ventasModel import listar_categorias
+from ui.componentes import Paginador, confirmar, etiqueta, panel, vacio
+from ui.shell import Contexto, Seccion
+from ui.tema import AZUL, AZUL_SUAVE, BORDE, COLOR_BORRAR, COLOR_COBRAR, RADIO, TINTA, TINTA_SUAVE
 from utils import exportarBitacora
-from utils.permisos import CATALOGO
 from utils.marca import logo_ui, ruta_logo_guardado, titulo_ventana
 from utils.notificaciones import mostrar_notificacion
-from ui.shell import Seccion, Contexto
-
-# =========================================================
-# OPCIONES FIJAS DEL PANEL
-# =========================================================
-# Categorías, unidades y empresas de los formularios son listas fijas,
-# iguales a las del formulario de productos (utils/crearP_C.py).
+from utils.permisos import CATALOGO
+from views.adminInicio import plata, tablero
 
 ROLES = ["Admin", "Administrador", "Facturador"]
 ESTADOS_PRODUCTO = ["activo", "inactivo"]
+UNIDADES = ["UND", "Kg", "Gr", "Lt"]
+
+# clave -> (texto, icono), en el orden del menú
+SECCIONES = {
+    "inicio": ("Inicio", ft.Icons.DASHBOARD_OUTLINED),
+    "usuarios": ("Usuarios", ft.Icons.PEOPLE_OUTLINE),
+    "productos": ("Productos", ft.Icons.INVENTORY_2_OUTLINED),
+    "negocio": ("Negocio", ft.Icons.STOREFRONT_OUTLINED),
+    "permisos": ("Permisos", ft.Icons.LOCK_OUTLINE),
+    "bitacora": ("Bitácora", ft.Icons.HISTORY),
+    "respaldo": ("Respaldo", ft.Icons.SAVE_ALT),
+}
+
+# Qué deja hacer cada permiso de utils.permisos.CATALOGO
+GRUPOS_PERMISOS = {
+    "En la venta": {
+        "vender": "Cobrar en el mostrador. Todos los facturadores lo tienen.",
+        "vender_sin_stock": "Vender aunque el inventario no alcance; debe escribir el motivo.",
+        "descuentos": "Dar descuentos hasta el tope; por encima decide un administrador.",
+        "credito": "Entregar una venta que queda por cobrar.",
+        "reimprimir": "Volver a imprimir el ticket de una venta.",
+    },
+    "Mercancía y pedidos": {
+        "remisiones": "Abrir Remisiones y entregar mercancía.",
+        "entradas_compras": "Registrar compras a proveedores y entradas de mercancía.",
+        "pedidos_web": "Ver y entregar los pedidos de la tienda en línea.",
+    },
+    "Control": {
+        "editar_productos": "Crear productos y cambiar su precio, stock o datos.",
+        "anular_editar": "Anular o corregir ventas, compras, remisiones y cotizaciones.",
+        "ver_cierres": "Ver las cajas de todos, no solo la suya.",
+    },
+}
+
+# Acciones que se anotan en la bitácora -> cómo se leen
+ACCIONES = {
+    "abrir_caja": "Abrió caja",
+    "cerrar_caja": "Cerró caja",
+    "forzar_cierre": "Forzó el cierre de una caja",
+    "credito": "Vendió a crédito",
+    "vender_sin_stock": "Vendió sin stock",
+    "descuento": "Dio un descuento sobre el tope",
+    "cambiar_precio": "Cambió precio o stock",
+    "anular": "Anuló un documento",
+    "editar_factura": "Editó un documento",
+    "reimprimir": "Reimprimió un ticket",
+    "cotizacion_convertida": "Vendió una cotización",
+    "cotizacion_anulada": "Anuló una cotización",
+    "cotizacion_anular_autorizada": "Anuló una cotización con clave",
+    "cambiar_permisos": "Cambió permisos",
+    "abrir_seccion": "Abrió una sección con clave",
+    "clave_admin_fallida": "Falló la clave de administrador",
+    "login_bloqueado": "Usuario bloqueado por claves falladas",
+}
 
 
-# =========================================================
-# PANEL DE ADMINISTRACIÓN
-# =========================================================
+def nombre_accion(accion: str) -> str:
+    return ACCIONES.get(accion) or accion.replace("_", " ").capitalize()
+
+
+def _fecha(valor) -> str:
+    return valor.strftime("%d/%m/%Y %H:%M") if hasattr(valor, "strftime") else str(valor or "-")
+
+
+def _numero(valor) -> str:
+    """Decimal de la base para un campo de texto: 1500.00 -> 1500."""
+    return "" if valor is None else f"{float(valor):.2f}".removesuffix(".00")
+
+
+def _principal(texto, icono, al_tocar, **opciones) -> ft.Button:
+    """Botón de la acción principal de la sección."""
+    return ft.Button(texto, icon=icono, on_click=al_tocar, height=40, **{
+        "style": ft.ButtonStyle(
+            bgcolor={ft.ControlState.DISABLED: BORDE, ft.ControlState.DEFAULT: AZUL},
+            color={ft.ControlState.DISABLED: TINTA_SUAVE, ft.ControlState.DEFAULT: ft.Colors.WHITE}), **opciones})
+
+
+def _icono(icono, texto, al_tocar, color=TINTA_SUAVE) -> ft.IconButton:
+    return ft.IconButton(icono, tooltip=texto, icon_size=20, icon_color=color, on_click=lambda e: al_tocar())
+
+
+def _seccion(titulo: str, ayuda: str, acciones: list, *cuerpo, **opciones) -> ft.Column:
+    """Título y frase a la izquierda, acciones a la derecha, y debajo el contenido."""
+    return ft.Column([
+        ft.Row([ft.Column([ft.Text(titulo, size=20, weight=ft.FontWeight.BOLD, color=TINTA),
+                           ft.Text(ayuda, size=13, color=TINTA_SUAVE)], spacing=0, expand=True),
+                *acciones], spacing=8),
+        *cuerpo], expand=True, spacing=12, **opciones)
+
+
+def _tabla(*columnas: str, numericas=(), **opciones) -> ft.DataTable:
+    return ft.DataTable(
+        columns=[ft.DataColumn(ft.Text(c), numeric=c in numericas) for c in columnas], rows=[], expand=True,
+        column_spacing=24, horizontal_lines=ft.BorderSide(1, BORDE),
+        heading_text_style=ft.TextStyle(size=13, weight=ft.FontWeight.W_600, color=TINTA_SUAVE), **opciones)
+
+
+def _marco(tabla: ft.DataTable, sin_datos: ft.Control) -> ft.Container:
+    """Panel que ocupa el alto libre y se desplaza por dentro."""
+    return panel(ft.Column([ft.Row([tabla]), sin_datos], scroll=ft.ScrollMode.AUTO), expand=True, padding=0)
+
 
 def admin_panel_view(contexto: Contexto) -> Seccion:
-    """
-    Renderiza el panel completo de administración con sus 4 secciones.
-
-    Parámetros:
-        contexto -> Página, usuario y navegación de la carcasa; contexto.admin es
-                    el administrador autenticado (id_usuario, nombre, usuario, rol).
-    """
+    """contexto.admin es el administrador que autorizó entrar (o el propio usuario de la sesión)."""
     pagina = contexto.pagina
     admin = contexto.admin or contexto.usuario
 
-    # FilePicker: necesario para elegir dónde guardar el respaldo .sql
+    # Para elegir dónde guardar archivos; uno solo por página, no uno por cada login
     selector_archivos = next((s for s in pagina.services if isinstance(s, ft.FilePicker)), None)
-    if selector_archivos is None:  # uno solo por página, no uno por cada login
+    if selector_archivos is None:
         selector_archivos = ft.FilePicker()
         pagina.services.append(selector_archivos)
 
-    # Sección actualmente visible (se usa para F5 y para resaltar el botón)
-    seccion_actual = {"valor": "indicadores"}
+    actual = "inicio"
 
-    # ================== FUNCIONES GENERALES ==================
+    def avisar_error(texto, error):
+        print(f"{texto} {error}")
+        mostrar_notificacion(pagina, texto, error=True)
 
-    def money(valor):
-        """Formatea un número como moneda sin decimales innecesarios."""
-        valor = float(valor or 0)
-        return f"${valor:,.2f}" if not valor.is_integer() else f"${valor:,.0f}"
-
-    def formatear_fecha(valor):
-        """Convierte una fecha de la BD en texto legible (dd/mm/aaaa hh:mm)."""
-        try:
-            return valor.strftime("%d/%m/%Y %H:%M")
-        except AttributeError:
-            return str(valor or "-")
-
-    def preparar_dialogo(dialogo):
-        """
-        Prepara un AlertDialog para abrirse/cerrarse desde el panel.
-
-        Retorna (abrir, cerrar): funciones para mostrar y cerrar el diálogo
-        (Esc lo cierra desde la carcasa).
-        """
-        estado = {"cerrado": False}
+    def formulario(titulo, controles, guardar):
+        """Diálogo con campos; guardar() devuelve el aviso de éxito o lanza ValueError con lo que falta."""
+        mensaje = ft.Text("", color=COLOR_BORRAR, size=13)
 
         def cerrar(e=None):
-            """Cierra el diálogo y restaura el teclado del panel."""
-            if estado["cerrado"]:
-                return
-            estado["cerrado"] = True
             dialogo.open = False
             pagina.update()
 
-        def abrir(e=None):
-            """Muestra el diálogo sobre el panel."""
-            pagina.overlay.append(dialogo)
-            dialogo.open = True
-            pagina.update()
+        def aceptar(e=None):
+            if not dialogo.open:  # doble clic: ya se guardó
+                return
+            try:
+                texto = guardar()
+            except Exception as error:
+                print(f"{titulo}: {error}")
+                mensaje.value = str(error) if isinstance(error, ValueError) else "No fue posible guardar."
+                pagina.update()
+                return
+            cerrar()
+            recargar()
+            mostrar_notificacion(pagina, texto)
 
-        return abrir, cerrar
-
-    def crear_tarjeta(valor, etiqueta, color_valor=ft.Colors.BLACK):
-        """Crea una tarjeta de indicador (valor grande + etiqueta)."""
-        return ft.Container(
-            width=210,
-            padding=15,
-            border_radius=12,
-            bgcolor=ft.Colors.WHITE,
-            shadow=ft.BoxShadow(
-                blur_radius=8,
-                spread_radius=1,
-                color=ft.Colors.BLACK_12
-            ),
-            content=ft.Column(
-                [
-                    ft.Text(valor, size=24, weight="bold", color=color_valor),
-                    ft.Text(etiqueta, size=13, color=ft.Colors.BLACK_54),
-                ],
-                spacing=4,
-                horizontal_alignment=ft.CrossAxisAlignment.START,
-            ),
-        )
-
-    def botones_tabla(items):
-        """Crea la fila de acciones (Editar / Eliminar) de una fila de tabla."""
-        return ft.Row(
-            [ft.TextButton(texto, on_click=accion) for texto, accion in items],
-            spacing=2,
-            vertical_alignment=ft.CrossAxisAlignment.CENTER,
-        )
-
-    # ================== SECCIÓN: INDICADORES ==================
-
-    fila_tarjetas = ft.Column(spacing=12)
-    tabla_ventas = ft.DataTable(
-        columns=[
-            ft.DataColumn(ft.Text("#")),
-            ft.DataColumn(ft.Text("Fecha")),
-            ft.DataColumn(ft.Text("Cliente")),
-            ft.DataColumn(ft.Text("Método de pago")),
-            ft.DataColumn(ft.Text("Total")),
-            ft.DataColumn(ft.Text("Estado")),
-            ft.DataColumn(ft.Text("Usuario")),
-        ],
-        rows=[],
-        border=ft.Border.all(1, ft.Colors.BLACK_26),
-        border_radius=10,
-        vertical_lines=ft.BorderSide(1, ft.Colors.BLACK_26),
-        horizontal_lines=ft.BorderSide(1, ft.Colors.BLACK_26),
-    )
-
-    def cargar_indicadores():
-        """Consulta los indicadores del sistema y pinta tarjetas y últimas ventas."""
-        stats = adminController.obtener_estadisticas()
-        if not stats:
-            mostrar_notificacion(pagina, "No se pudieron cargar los indicadores.", error=True)
-            return
-
-        # -------- Tarjetas (en filas de 4) --------
-        tarjetas = [
-            crear_tarjeta(str(stats.get("ventas_hoy", 0)), "Ventas de hoy", ft.Colors.GREEN_900),
-            crear_tarjeta(str(stats.get("pedidos_web_hoy", 0)), f"Pedidos web entregados · {money(stats.get('pedidos_web_total_hoy', 0))}", ft.Colors.GREEN_900),
-            crear_tarjeta(str(stats.get("compras_hoy", 0)), f"Compras de hoy · {money(stats.get('compras_total_hoy', 0))}", ft.Colors.BLUE_900),
-            crear_tarjeta(str(stats.get("remisiones_hoy", 0)), "Remisiones de hoy", ft.Colors.BLUE_900),
-            crear_tarjeta(str(stats.get("productos_total", 0)), f"Productos ({stats.get('productos_activos', 0)} activos)", ft.Colors.BLACK),
-            crear_tarjeta(str(stats.get("productos_stock_bajo", 0)), "Productos con stock bajo", ft.Colors.RED_900),
-            crear_tarjeta(str(stats.get("clientes", 0)), "Clientes registrados", ft.Colors.BLACK),
-            crear_tarjeta(str(stats.get("proveedores", 0)), "Proveedores registrados", ft.Colors.BLACK),
-            crear_tarjeta(str(stats.get("usuarios_total", 0)), f"Usuarios ({stats.get('usuarios_admin', 0)} admin · {stats.get('usuarios_facturador', 0)} facturadores)", ft.Colors.BLACK),
-        ]
-
-        fila_tarjetas.controls.clear()
-        for inicio_fila in range(0, len(tarjetas), 4):
-            fila_tarjetas.controls.append(
-                ft.Row(tarjetas[inicio_fila:inicio_fila + 4], spacing=12)
-            )
-
-        # -------- Últimas ventas --------
-        tabla_ventas.rows.clear()
-        for venta in stats.get("ultimas_ventas", []):
-            estado = str(venta.get("estado", "")).upper()
-            color_estado = ft.Colors.GREEN if estado == "ACTIVA" else ft.Colors.RED
-            tabla_ventas.rows.append(
-                ft.DataRow(
-                    cells=[
-                        ft.DataCell(ft.Text(str(venta.get("id_venta", "-")))),
-                        ft.DataCell(ft.Text(formatear_fecha(venta.get("fecha")))),
-                        ft.DataCell(ft.Text(str(venta.get("cliente", "-")))),
-                        ft.DataCell(ft.Text(str(venta.get("metodo_pago", "-")))),
-                        ft.DataCell(ft.Text(money(venta.get("total")), weight="bold")),
-                        ft.DataCell(ft.Text(estado, color=color_estado)),
-                        ft.DataCell(ft.Text(str(venta.get("usuario", "-")))),
-                    ]
-                )
-            )
-
+        for control in controles:
+            for campo in getattr(control, "controls", [control]):
+                if isinstance(campo, ft.TextField) and not campo.multiline:
+                    campo.on_submit = aceptar
+        dialogo = ft.AlertDialog(
+            modal=True, title=ft.Text(titulo, size=20, weight=ft.FontWeight.BOLD),
+            content=ft.Column([*controles, mensaje], width=512, spacing=12, tight=True,
+                              horizontal_alignment=ft.CrossAxisAlignment.STRETCH),
+            actions=[ft.TextButton("Cancelar (Esc)", on_click=cerrar),
+                     _principal("Guardar (Enter)", ft.Icons.CHECK, aceptar)],
+            actions_alignment=ft.MainAxisAlignment.END)
+        pagina.overlay.append(dialogo)
+        dialogo.open = True
         pagina.update()
 
-    # ================== SECCIÓN: USUARIOS ==================
+    def eliminar(que, accion):
+        """Pide confirmación, ejecuta accion() y recarga; 'que' es p. ej. "el usuario 'ana'"."""
+        def al_responder(si):
+            if not si:
+                return
+            try:
+                accion()
+            except ValueError as error:
+                mostrar_notificacion(pagina, str(error), error=True)
+                return
+            except Exception as error:
+                avisar_error(f"No fue posible eliminar {que}.", error)
+                return
+            recargar()
+            mostrar_notificacion(pagina, f"Se eliminó {que}.")
 
-    contador_usuarios = ft.Text("", size=15, weight="bold")
+        confirmar(pagina, f"¿Eliminar {que}? Esta acción no se puede deshacer.", al_responder)
 
-    tabla_usuarios = ft.DataTable(
-        columns=[
-            ft.DataColumn(ft.Text("ID")),
-            ft.DataColumn(ft.Text("Nombre")),
-            ft.DataColumn(ft.Text("Login")),
-            ft.DataColumn(ft.Text("Rol")),
-            ft.DataColumn(ft.Text("Bloqueado")),
-            ft.DataColumn(ft.Text("Acciones")),
-        ],
-        rows=[],
-        border=ft.Border.all(1, ft.Colors.BLACK_26),
-        border_radius=10,
-        vertical_lines=ft.BorderSide(1, ft.Colors.BLACK_26),
-        horizontal_lines=ft.BorderSide(1, ft.Colors.BLACK_26),
-    )
+    # ================== INICIO ==================
+
+    vista_inicio = ft.Container(expand=True)
+
+    def cargar_inicio():
+        stats = adminController.obtener_estadisticas()
+        vista_inicio.content = tablero(stats, ver_stock_bajo) if stats else vacio(
+            ft.Icons.CLOUD_OFF, "No se pudo leer la base de datos", "Revisa la conexión y recarga con F5.")
+
+    def ver_stock_bajo():
+        campo_buscar.value = ""
+        solo_stock_bajo.value = True
+        mostrar("productos")
+
+    # ================== USUARIOS ==================
+
+    tabla_usuarios = _tabla("Nombre", "Usuario", "Rol", "Estado", "Acciones")
+    sin_usuarios = vacio(ft.Icons.CLOUD_OFF, "No se pudo leer la lista", "Revisa la conexión y recarga con F5.")
+
+    def fila_usuario(u):
+        bloqueado = u.get("bloqueado")
+        es_el_mismo = u.get("id_usuario") == admin.get("id_usuario")
+        return ft.DataRow(cells=[
+            ft.DataCell(ft.Text(f"{u.get('nombre', '-')}{' (tú)' if es_el_mismo else ''}", weight=ft.FontWeight.W_600)),
+            ft.DataCell(ft.Text(str(u.get("usuario", "-")))),
+            ft.DataCell(ft.Text(str(u.get("rol", "-")))),
+            ft.DataCell(etiqueta("Bloqueado", COLOR_BORRAR) if bloqueado else etiqueta("Activo", COLOR_COBRAR)),
+            ft.DataCell(ft.Row([
+                _icono(ft.Icons.EDIT_OUTLINED, "Editar", lambda: dialogo_usuario(u)),
+                _icono(ft.Icons.KEY, "Cambiar contraseña", lambda: dialogo_password(u)),
+                *([_icono(ft.Icons.LOCK_OPEN, "Desbloquear", lambda: desbloquear_usuario(u), AZUL)] if bloqueado else []),
+                _icono(ft.Icons.DELETE_OUTLINE, "Eliminar", lambda: eliminar(
+                    f"el usuario '{u.get('usuario', '')}'",
+                    lambda: adminController.eliminar_usuario(u["id_usuario"], admin.get("id_usuario"))), COLOR_BORRAR),
+            ], spacing=0, tight=True)),
+        ])
 
     def cargar_usuarios():
-        """Consulta los usuarios y pinta una fila por cada uno."""
-        usuarios = adminController.listar_usuarios()
-        contador_usuarios.value = f"Usuarios registrados: {len(usuarios)}"
-        tabla_usuarios.rows.clear()
-
-        for u in usuarios:
-            es_fila_actual = u.get("id_usuario") == admin.get("id_usuario")
-            tabla_usuarios.rows.append(
-                ft.DataRow(
-                    cells=[
-                        ft.DataCell(ft.Text(str(u.get("id_usuario", "-")))),
-                        ft.DataCell(ft.Text(str(u.get("nombre", "-")) + (" (tú)" if es_fila_actual else ""))),
-                        ft.DataCell(ft.Text(str(u.get("usuario", "-")))),
-                        ft.DataCell(ft.Text(str(u.get("rol", "-")), weight="bold")),
-                        ft.DataCell(ft.Text("Sí" if u.get("bloqueado") else "No")),
-                        ft.DataCell(
-                            botones_tabla([
-                                ("✏️ Editar", lambda e, u=u: dialogo_usuario(u)),
-                                ("🔑 Contraseña", lambda e, u=u: dialogo_password(u)),
-                                *([("🔓 Desbloquear", lambda e, u=u: desbloquear_usuario(u))]
-                                  if u.get("bloqueado") else []),
-                                ("🗑️ Eliminar", lambda e, u=u: eliminar_usuario(u)),
-                            ])
-                        ),
-                    ]
-                )
-            )
-        pagina.update()
+        tabla_usuarios.rows = [fila_usuario(u) for u in adminController.listar_usuarios()]
+        tabla_usuarios.visible = bool(tabla_usuarios.rows)
+        sin_usuarios.visible = not tabla_usuarios.rows
 
     def desbloquear_usuario(u):
         try:
             adminController.desbloquear_usuario(u.get("usuario"))
         except Exception as error:
-            print(f"Error al desbloquear: {error}")
-            mostrar_notificacion(pagina, "No se pudo desbloquear al usuario.", error=True)
+            avisar_error("No se pudo desbloquear al usuario.", error)
             return
-        cargar_usuarios()
+        recargar()
         mostrar_notificacion(pagina, f"Usuario '{u.get('usuario')}' desbloqueado.")
 
     def dialogo_usuario(u=None):
-        """Abre el diálogo para crear un usuario o editar uno existente."""
-        es_edicion = u is not None
         datos = u or {}
+        nombre = ft.TextField(label="Nombre completo", value=str(datos.get("nombre", "")), autofocus=True)
+        login = ft.TextField(label="Usuario para entrar", value=str(datos.get("usuario", "")))
+        password = ft.TextField(label="Contraseña", password=True, can_reveal_password=True)
+        rol = ft.Dropdown(label="Rol", width=512, value=str(datos.get("rol", "Facturador")),
+                          options=[ft.dropdown.Option(r) for r in ROLES])
 
-        campo_nombre = ft.TextField(label="Nombre completo", width=320, value=str(datos.get("nombre", "")), autofocus=True)
-        campo_login = ft.TextField(label="Usuario (login)", width=320, value=str(datos.get("usuario", "")))
-        campo_password = ft.TextField(label="Contraseña", password=True, can_reveal_password=True, width=320)
-        campo_rol = ft.Dropdown(
-            label="Rol",
-            width=320,
-            value=str(datos.get("rol", "Admin")),
-            options=[ft.dropdown.Option(r) for r in ROLES],
-        )
-        mensaje = ft.Text("", color=ft.Colors.RED, size=12)
+        def guardar():
+            if u:
+                adminController.actualizar_usuario(u["id_usuario"], nombre.value, login.value, rol.value,
+                                                   admin.get("id_usuario"))
+                return f"Usuario '{login.value}' actualizado."
+            adminController.crear_usuario_admin(nombre.value, login.value, password.value, rol.value)
+            return f"Usuario '{login.value}' creado."
 
-        dialogo = ft.AlertDialog(
-            modal=True,
-            title=ft.Text("Editar usuario" if es_edicion else "Nuevo usuario", weight="bold"),
-            content=ft.Column(
-                [
-                    campo_nombre,
-                    campo_login,
-                    *([] if es_edicion else [campo_password]),
-                    campo_rol,
-                    mensaje,
-                ],
-                width=340,
-                spacing=12,
-                tight=True,
-            ),
-        )
-        abrir, cerrar = preparar_dialogo(dialogo)
-
-        def guardar(e=None):
-            """Valida y guarda los cambios del usuario."""
-            try:
-                if es_edicion:
-                    adminController.actualizar_usuario(
-                        u["id_usuario"],
-                        campo_nombre.value,
-                        campo_login.value,
-                        campo_rol.value,
-                        admin.get("id_usuario"),
-                    )
-                    texto = f"Usuario '{campo_login.value}' actualizado."
-                else:
-                    adminController.crear_usuario_admin(
-                        campo_nombre.value,
-                        campo_login.value,
-                        campo_password.value,
-                        campo_rol.value,
-                    )
-                    texto = f"Usuario '{campo_login.value}' creado."
-            except ValueError as error:
-                mensaje.value = str(error)
-                pagina.update()
-                return
-            except Exception as error:
-                print(f"Error al guardar usuario: {error}")
-                mensaje.value = "No fue posible guardar el usuario."
-                pagina.update()
-                return
-
-            cerrar()
-            mostrar_notificacion(pagina, texto)
-            cargar_usuarios()
-
-        dialogo.actions = [
-            ft.TextButton("Cancelar [Esc]", on_click=cerrar),
-            ft.Button("Guardar", bgcolor=ft.Colors.GREEN, color=ft.Colors.WHITE, on_click=guardar),
-        ]
-        dialogo.actions_alignment = ft.MainAxisAlignment.END
-        abrir()
+        formulario("Editar usuario" if u else "Nuevo usuario",
+                   [nombre, login, *([] if u else [password]), rol], guardar)
 
     def dialogo_password(u):
-        """Abre el diálogo para cambiar la contraseña de un usuario."""
-        campo_password = ft.TextField(label="Nueva contraseña", password=True, can_reveal_password=True, width=320, autofocus=True)
-        campo_confirmacion = ft.TextField(label="Repetir contraseña", password=True, can_reveal_password=True, width=320)
-        mensaje = ft.Text("", color=ft.Colors.RED, size=12)
+        nueva = ft.TextField(label="Nueva contraseña", password=True, can_reveal_password=True, autofocus=True)
+        repetida = ft.TextField(label="Repetir contraseña", password=True, can_reveal_password=True)
 
-        dialogo = ft.AlertDialog(
-            modal=True,
-            title=ft.Text(f"Contraseña de {u.get('usuario', '')}", weight="bold"),
-            content=ft.Column(
-                [campo_password, campo_confirmacion, mensaje],
-                width=340,
-                spacing=12,
-                tight=True,
-            ),
-        )
-        abrir, cerrar = preparar_dialogo(dialogo)
+        def guardar():
+            adminController.cambiar_password(u["id_usuario"], nueva.value, repetida.value)
+            return f"Contraseña de '{u.get('usuario', '')}' actualizada."
 
-        def guardar(e=None):
-            """Valida y guarda la nueva contraseña."""
-            try:
-                adminController.cambiar_password(
-                    u["id_usuario"], campo_password.value, campo_confirmacion.value
-                )
-            except ValueError as error:
-                mensaje.value = str(error)
-                pagina.update()
-                return
-            except Exception as error:
-                print(f"Error al cambiar contraseña: {error}")
-                mensaje.value = "No fue posible cambiar la contraseña."
-                pagina.update()
-                return
+        formulario(f"Contraseña de {u.get('usuario', '')}", [nueva, repetida], guardar)
 
-            cerrar()
-            mostrar_notificacion(pagina, f"Contraseña de '{u.get('usuario', '')}' actualizada.")
+    vista_usuarios = _seccion(
+        "Usuarios", "Quién entra al sistema y con qué rol.",
+        [_principal("Nuevo usuario", ft.Icons.PERSON_ADD_OUTLINED, lambda e: dialogo_usuario())],
+        _marco(tabla_usuarios, sin_usuarios))
 
-        dialogo.actions = [
-            ft.TextButton("Cancelar [Esc]", on_click=cerrar),
-            ft.Button("Guardar", bgcolor=ft.Colors.GREEN, color=ft.Colors.WHITE, on_click=guardar),
-        ]
-        dialogo.actions_alignment = ft.MainAxisAlignment.END
-        abrir()
+    # ================== PRODUCTOS ==================
 
-    def eliminar_usuario(u):
-        """Pide confirmación y elimina al usuario seleccionado."""
-        def al_confirmar(confirmado):
-            if not confirmado:
-                return
-            try:
-                adminController.eliminar_usuario(u["id_usuario"], admin.get("id_usuario"))
-                mostrar_notificacion(pagina, f"Usuario '{u.get('usuario', '')}' eliminado.")
-                cargar_usuarios()
-            except ValueError as error:
-                mostrar_notificacion(pagina, str(error), error=True)
-            except Exception as error:
-                print(f"Error al eliminar usuario: {error}")
-                mostrar_notificacion(pagina, "No fue posible eliminar el usuario.", error=True)
+    campo_buscar = ft.TextField(hint_text="Código, nombre o categoría (Enter para buscar)", width=400, dense=True,
+                                prefix_icon=ft.Icons.SEARCH, on_submit=lambda e: recargar())
+    solo_stock_bajo = ft.Checkbox(label=f"Solo stock bajo ({UMBRAL_STOCK_BAJO} o menos)",
+                                  on_change=lambda e: recargar())
+    contador_productos = ft.Text("", size=13, color=TINTA_SUAVE)
+    tabla_productos = _tabla("Código", "Nombre", "Categoría", "Precio", "Stock", "Estado", "Acciones",
+                             numericas=("Precio", "Stock"))
+    sin_productos = vacio(ft.Icons.SEARCH_OFF, "No hay productos para mostrar",
+                          "Prueba con otra búsqueda o crea uno nuevo.")
 
-        dialogo = confirmar_view(
-            pagina,
-            f"¿Eliminar el usuario '{u.get('usuario', '')}'? Esta acción no se puede deshacer.",
-            al_confirmar,
-        )
-        pagina.overlay.append(dialogo)
-        dialogo.open = True
-        pagina.update()
+    def es_activo(p):
+        return str(p.get("estado", "")).strip().lower() == "activo"
 
-    # ================== SECCIÓN: PRODUCTOS ==================
+    def fila_producto(p):
+        stock = int(float(p.get("stock") or 0))
+        return ft.DataRow(cells=[
+            ft.DataCell(ft.Text(str(p.get("codigo", "-")))),
+            ft.DataCell(ft.Container(ft.Text(str(p.get("nombre", "-")), max_lines=2, overflow=ft.TextOverflow.ELLIPSIS,
+                                             weight=ft.FontWeight.W_600), width=300)),
+            ft.DataCell(ft.Text(str(p.get("categoria") or "-"))),
+            ft.DataCell(ft.Text(plata(p.get("precio")))),
+            ft.DataCell(ft.Text(f"{stock:,} {p.get('unidad') or ''}".strip(),
+                                color=COLOR_BORRAR if stock <= 0 else None)),
+            ft.DataCell(etiqueta("Activo", COLOR_COBRAR) if es_activo(p) else etiqueta("Inactivo")),
+            ft.DataCell(ft.Row([
+                _icono(ft.Icons.EDIT_OUTLINED, "Editar", lambda: dialogo_producto(p)),
+                _icono(ft.Icons.DELETE_OUTLINE, "Eliminar", lambda: eliminar(
+                    f"el producto '{p.get('nombre', '')}' ({p.get('codigo', '')})",
+                    lambda: adminController.eliminar_producto(p["id_producto"])), COLOR_BORRAR),
+            ], spacing=0, tight=True)),
+        ])
 
-    contador_productos = ft.Text("", size=15, weight="bold")
-    campo_buscar = ft.TextField(
-        label="Buscar por código, nombre o categoría",
-        width=350,
-        on_submit=lambda e: cargar_productos(),
-    )
-
-    tabla_productos = ft.DataTable(
-        columns=[
-            ft.DataColumn(ft.Text("Código")),
-            ft.DataColumn(ft.Text("Nombre")),
-            ft.DataColumn(ft.Text("Categoría")),
-            ft.DataColumn(ft.Text("Unidad")),
-            ft.DataColumn(ft.Text("Precio")),
-            ft.DataColumn(ft.Text("Stock")),
-            ft.DataColumn(ft.Text("Estado")),
-            ft.DataColumn(ft.Text("Acciones")),
-        ],
-        rows=[],
-        border=ft.Border.all(1, ft.Colors.BLACK_26),
-        border_radius=10,
-        vertical_lines=ft.BorderSide(1, ft.Colors.BLACK_26),
-        horizontal_lines=ft.BorderSide(1, ft.Colors.BLACK_26),
-    )
+    paginador_productos = Paginador(pagina, tabla_productos, fila_producto)
 
     def cargar_productos():
-        """Consulta el catálogo (con el filtro activo) y pinta las filas."""
         productos = adminController.listar_productos(campo_buscar.value)
-        contador_productos.value = f"Productos: {len(productos)}"
-        tabla_productos.rows.clear()
-
-        for p in productos:
-            activo = str(p.get("estado", "")).strip().lower() == "activo"
-            tabla_productos.rows.append(
-                ft.DataRow(
-                    cells=[
-                        ft.DataCell(ft.Text(str(p.get("codigo", "-")))),
-                        ft.DataCell(ft.Text(str(p.get("nombre", "-")))),
-                        ft.DataCell(ft.Text(str(p.get("categoria", "-")))),
-                        ft.DataCell(ft.Text(str(p.get("unidad", "-")))),
-                        ft.DataCell(ft.Text(money(p.get("precio")))),
-                        ft.DataCell(ft.Text(str(int(float(p.get("stock", 0) or 0))))),
-                        ft.DataCell(
-                            ft.Text(
-                                "Activo" if activo else "Inactivo",
-                                color=ft.Colors.GREEN if activo else ft.Colors.RED,
-                                weight="bold",
-                            )
-                        ),
-                        ft.DataCell(
-                            botones_tabla([
-                                ("✏️ Editar", lambda e, p=p: dialogo_producto(p)),
-                                ("🗑️ Eliminar", lambda e, p=p: eliminar_producto(p)),
-                            ])
-                        ),
-                    ]
-                )
-            )
-        pagina.update()
-
-    def opciones_con_valor(opciones, valor):
-        """Devuelve las opciones garantizando que el valor actual esté incluido."""
-        valor = str(valor or "").strip()
-        if valor and valor not in opciones:
-            return [valor] + list(opciones)
-        return list(opciones)
+        if solo_stock_bajo.value:
+            productos = [p for p in productos if es_activo(p) and float(p.get("stock") or 0) <= UMBRAL_STOCK_BAJO]
+        paginador_productos.mostrar(productos)
+        contador_productos.value = f"{len(productos):,} producto{'' if len(productos) == 1 else 's'}"
+        tabla_productos.visible = bool(productos)
+        sin_productos.visible = not productos
 
     def dialogo_producto(p=None):
-        """Abre el diálogo para crear un producto o editar uno existente."""
-        es_edicion = p is not None
         datos = p or {}
 
-        campo_codigo = ft.TextField(label="Código", width=320, value=str(datos.get("codigo", "")), autofocus=True)
-        campo_nombre = ft.TextField(label="Nombre", width=320, value=str(datos.get("nombre", "")))
-        # Opciones de los desplegables (las mismas del formulario de productos)
-        opciones_unidad = ["UND", "Kg", "Gr", "Lt"]
-        opciones_categoria = [
-            "Abonos y Sustratos",
-            "Frutas y Hortalizas",
-            "Cereales, Granos y Forrajes",
-            "Material Vegetal y Flores",
-            "Embutidos y Cárnicos",
-            "Bebidas y Refrescos",
-            "Salsas y Conservas",
-            "Lácteos y Derivados",
-            "Repostería, Dulces y Licores",
-            "Pecuario y Acuícola",
-        ]
+        def lista(label, opciones, valor):
+            """Desplegable que siempre incluye el valor actual."""
+            return ft.Dropdown(label=label, width=250, value=valor, menu_height=300,
+                               options=[ft.dropdown.Option(o) for o in dict.fromkeys([*opciones, valor])])
 
-        campo_unidad = ft.Dropdown(
-            label="Unidad",
-            width=320,
-            value=str(datos.get("unidad") or opciones_unidad[0]),
-            options=[ft.dropdown.Option(o) for o in opciones_con_valor(opciones_unidad, datos.get("unidad"))],
-        )
-        campo_categoria = ft.Dropdown(
-            label="Categoría",
-            width=320,
-            value=str(datos.get("categoria") or opciones_categoria[0]),
-            options=[ft.dropdown.Option(o) for o in opciones_con_valor(opciones_categoria, datos.get("categoria"))],
-        )
-        campo_precio = ft.TextField(label="Precio", width=320, value=str(datos.get("precio", "")), keyboard_type=ft.KeyboardType.NUMBER)
-        campo_stock = ft.TextField(label="Stock", width=320, value=str(datos.get("stock", "")), keyboard_type=ft.KeyboardType.NUMBER)
-        campo_estado = ft.Dropdown(
-            label="Estado",
-            width=320,
-            value=str(datos.get("estado", "inactivo")).strip().lower(),
-            options=[ft.dropdown.Option(o) for o in opciones_con_valor(ESTADOS_PRODUCTO, str(datos.get("estado", "")).strip().lower())],
-        )
-        campo_descripcion = ft.TextField(
-            label="Descripción",
-            width=320,
-            value=str(datos.get("descripcion") or ""),
-            multiline=True,
-            min_lines=2,
-            max_lines=3,
-        )
-        mensaje = ft.Text("", color=ft.Colors.RED, size=12)
+        codigo = ft.TextField(label="Código", width=250, value=str(datos.get("codigo", "")), autofocus=True)
+        estado = lista("Estado", ESTADOS_PRODUCTO, str(datos.get("estado") or "inactivo").strip().lower())
+        nombre = ft.TextField(label="Nombre", value=str(datos.get("nombre", "")))
+        categoria = lista("Categoría", listar_categorias(),
+                          datos.get("categoria") or adminController.CATEGORIA_POR_DEFECTO)
+        unidad = lista("Unidad", UNIDADES, datos.get("unidad") or adminController.UNIDAD_POR_DEFECTO)
+        precio = ft.TextField(label="Precio", width=250, value=_numero(datos.get("precio")), prefix="$ ",
+                              text_align=ft.TextAlign.RIGHT)
+        stock = ft.TextField(label="Stock", width=250, value=_numero(datos.get("stock")),
+                             text_align=ft.TextAlign.RIGHT)
+        descripcion = ft.TextField(label="Descripción", value=str(datos.get("descripcion") or ""),
+                                   multiline=True, min_lines=2, max_lines=3)
 
-        dialogo = ft.AlertDialog(
-            modal=True,
-            title=ft.Text("Editar producto" if es_edicion else "Nuevo producto", weight="bold"),
-            content=ft.Column(
-                [
-                    campo_codigo,
-                    campo_nombre,
-                    campo_unidad,
-                    campo_categoria,
-                    campo_precio,
-                    campo_stock,
-                    campo_estado,
-                    campo_descripcion,
-                    mensaje,
-                ],
-                width=340,
-                height=520,
-                spacing=10,
-                tight=True,
-                scroll=ft.ScrollMode.AUTO,
-            ),
-        )
-        abrir, cerrar = preparar_dialogo(dialogo)
+        def guardar():
+            adminController.guardar_producto({
+                "codigo": codigo.value, "nombre": nombre.value, "unidad": unidad.value, "categoria": categoria.value,
+                "precio": precio.value, "stock": stock.value, "estado": estado.value, "descripcion": descripcion.value,
+            }, p["id_producto"] if p else None)
+            return f"Producto '{nombre.value}' {'actualizado' if p else 'creado'}."
 
-        def guardar(e=None):
-            """Valida y guarda los datos del producto."""
-            nuevos_datos = {
-                "codigo": campo_codigo.value,
-                "nombre": campo_nombre.value,
-                "unidad": campo_unidad.value,
-                "categoria": campo_categoria.value,
-                "precio": campo_precio.value,
-                "stock": campo_stock.value,
-                "estado": campo_estado.value,
-                "descripcion": campo_descripcion.value,
-            }
-            try:
-                adminController.guardar_producto(
-                    nuevos_datos,
-                    p["id_producto"] if es_edicion else None,
-                )
-            except ValueError as error:
-                mensaje.value = str(error)
-                pagina.update()
-                return
-            except Exception as error:
-                print(f"Error al guardar producto: {error}")
-                mensaje.value = "No fue posible guardar el producto."
-                pagina.update()
-                return
+        formulario("Editar producto" if p else "Nuevo producto", [
+            ft.Row([codigo, estado], spacing=12), nombre, ft.Row([categoria, unidad], spacing=12),
+            ft.Row([precio, stock], spacing=12), descripcion], guardar)
 
-            cerrar()
-            mostrar_notificacion(
-                pagina,
-                f"Producto '{nuevos_datos['nombre']}' "
-                f"{'actualizado' if es_edicion else 'creado'}.",
-            )
-            cargar_productos()
+    vista_productos = _seccion(
+        "Productos", "El catálogo que se vende en el mostrador y en la tienda.",
+        [_principal("Nuevo producto", ft.Icons.ADD, lambda e: dialogo_producto())],
+        ft.Row([campo_buscar, solo_stock_bajo, ft.Container(expand=True), contador_productos, paginador_productos.barra],
+               spacing=12),
+        _marco(tabla_productos, sin_productos))
 
-        dialogo.actions = [
-            ft.TextButton("Cancelar [Esc]", on_click=cerrar),
-            ft.Button("Guardar", bgcolor=ft.Colors.GREEN, color=ft.Colors.WHITE, on_click=guardar),
-        ]
-        dialogo.actions_alignment = ft.MainAxisAlignment.END
-        abrir()
+    # ================== NEGOCIO ==================
 
-    def eliminar_producto(p):
-        """Pide confirmación y elimina el producto seleccionado."""
-        def al_confirmar(confirmado):
-            if not confirmado:
-                return
-            try:
-                adminController.eliminar_producto(p["id_producto"])
-                mostrar_notificacion(pagina, f"Producto '{p.get('nombre', '')}' eliminado.")
-                cargar_productos()
-            except ValueError as error:
-                mostrar_notificacion(pagina, str(error), error=True)
-            except Exception as error:
-                print(f"Error al eliminar producto: {error}")
-                mostrar_notificacion(pagina, "No fue posible eliminar el producto.", error=True)
+    campos_negocio = {
+        "nombre_negocio": ft.TextField(label="Nombre del negocio"),
+        "nit": ft.TextField(label="NIT"),
+        "direccion": ft.TextField(label="Dirección"),
+        "telefono": ft.TextField(label="Teléfono"),
+    }
+    negocio_cargado = False
+    logo_nuevo = None  # ruta del logo elegido; se copia al guardar
+    vista_logo = ft.Image(src=logo_ui(), width=120, height=120, fit=ft.BoxFit.CONTAIN)
 
-        dialogo = confirmar_view(
-            pagina,
-            f"¿Eliminar el producto '{p.get('nombre', '')}' ({p.get('codigo', '')})? Esta acción no se puede deshacer.",
-            al_confirmar,
-        )
-        pagina.overlay.append(dialogo)
-        dialogo.open = True
-        pagina.update()
+    def cargar_negocio():
+        nonlocal logo_nuevo, negocio_cargado
+        guardado = configModel.todas()
+        for clave, campo in campos_negocio.items():
+            campo.value = guardado[clave]
+        logo_nuevo, negocio_cargado = None, True
+        vista_logo.src = logo_ui()
 
-    # ================== SECCIÓN: PERMISOS ==================
+    async def elegir_logo(e):
+        nonlocal logo_nuevo
+        archivos = await selector_archivos.pick_files(dialog_title="Elegir logo", file_type=ft.FilePickerFileType.IMAGE)
+        if archivos:
+            logo_nuevo = vista_logo.src = archivos[0].path
+            pagina.update()
+
+    def guardar_negocio(e=None):
+        valores = {clave: campo.value.strip() for clave, campo in campos_negocio.items()}
+        if not valores["nombre_negocio"]:
+            mostrar_notificacion(pagina, "El nombre del negocio es obligatorio.", error=True)
+            return
+        try:
+            if logo_nuevo:
+                destino = ruta_logo_guardado()
+                if not (os.path.exists(destino) and os.path.samefile(logo_nuevo, destino)):
+                    shutil.copyfile(logo_nuevo, destino)
+                valores["logo"] = "assets/logo_negocio.png"
+            configModel.guardar(valores)
+        except Exception as error:
+            avisar_error("No se pudo guardar los datos del negocio.", error)
+            return
+        pagina.title = titulo_ventana()
+        cargar_negocio()
+        mostrar_notificacion(pagina, "Datos del negocio guardados.")
+
+    vista_negocio = _seccion(
+        "Negocio", "Estos datos salen en los tickets y en los PDF.",
+        [_principal("Guardar", ft.Icons.CHECK, guardar_negocio)],
+        panel(ft.Row([
+            ft.Column([ft.Container(height=1), *campos_negocio.values()], spacing=12, expand=3,
+                      horizontal_alignment=ft.CrossAxisAlignment.STRETCH),
+            ft.Column([ft.Container(vista_logo, padding=12, border=ft.Border.all(1, BORDE), border_radius=RADIO),
+                       ft.OutlinedButton("Elegir logo", icon=ft.Icons.IMAGE_OUTLINED, on_click=elegir_logo)],
+                      spacing=12, expand=2, horizontal_alignment=ft.CrossAxisAlignment.CENTER),
+        ], spacing=24, vertical_alignment=ft.CrossAxisAlignment.START)),
+        scroll=ft.ScrollMode.AUTO)
+
+    # ================== PERMISOS ==================
 
     facturadores = {}  # id (texto) -> usuario
     lista_facturadores = ft.Dropdown(label="Facturador", width=300)
-    casillas = {p: ft.Checkbox(label=n, value=p == "vender", disabled=p == "vender")
-                for p, n in CATALOGO.items()}
-    campo_tope = ft.TextField(label="Tope % (0-100)", width=140, value="0", dense=True)
+    ayuda_facturadores = ft.Text("", size=13, color=TINTA_SUAVE)
+    casillas = {p: ft.Checkbox(label=CATALOGO[p], value=p == "vender", disabled=True,
+                               label_style=ft.TextStyle(size=15, weight=ft.FontWeight.W_600))
+                for grupo in GRUPOS_PERMISOS.values() for p in grupo}
+    campo_tope = ft.TextField(label="Tope", suffix="%", width=110, value="0", dense=True, disabled=True,
+                              text_align=ft.TextAlign.RIGHT)
+
+    def habilitar_permisos():
+        """Sin un facturador elegido no hay nada que marcar."""
+        elegido = lista_facturadores.value in facturadores
+        for permiso, casilla in casillas.items():
+            casilla.disabled = permiso == "vender" or not elegido
+        campo_tope.disabled = boton_permisos.disabled = not elegido
+        ayuda_facturadores.value = ("" if elegido else "Elige a quién le vas a cambiar los permisos." if facturadores
+                                    else "No hay facturadores. Crea uno en Usuarios.")
 
     def cargar_facturadores():
         facturadores.clear()
         facturadores.update({str(u["id_usuario"]): u for u in adminController.listar_usuarios()
                              if u.get("rol") == "Facturador"})
         lista_facturadores.options = [ft.dropdown.Option(key=k, text=u["nombre"]) for k, u in facturadores.items()]
-        pagina.update()
+        if lista_facturadores.value not in facturadores:
+            lista_facturadores.value = None
+        habilitar_permisos()
 
     def mostrar_permisos_de(e=None):
         """Marca las casillas con los permisos guardados del facturador elegido."""
@@ -641,21 +466,19 @@ def admin_panel_view(contexto: Contexto) -> Seccion:
         try:
             actuales = permisosModel.cargar(int(lista_facturadores.value))
         except Exception as error:
-            print(f"Error al cargar permisos: {error}")
-            mostrar_notificacion(pagina, "No se pudieron cargar los permisos.", error=True)
+            lista_facturadores.value = None  # con las casillas de otro se guardarían permisos equivocados
+            habilitar_permisos()
+            avisar_error("No se pudieron cargar los permisos.", error)
             return
-        for p, c in casillas.items():
-            c.value = p == "vender" or p in actuales
-        tope = actuales.get("descuentos")
-        campo_tope.value = f"{tope:g}" if tope is not None else "0"
+        for permiso, casilla in casillas.items():
+            casilla.value = permiso == "vender" or permiso in actuales
+        campo_tope.value = _numero(actuales.get("descuentos") or 0)
+        habilitar_permisos()
         pagina.update()
 
     lista_facturadores.on_select = mostrar_permisos_de
 
     def guardar_permisos(e=None):
-        if lista_facturadores.value not in facturadores:
-            mostrar_notificacion(pagina, "Elige un facturador.", error=True)
-            return
         try:
             tope = float(campo_tope.value.replace(",", ".") or 0)
         except ValueError:
@@ -668,51 +491,66 @@ def admin_panel_view(contexto: Contexto) -> Seccion:
             mostrar_notificacion(pagina, str(error), error=True)
             return
         except Exception as error:
-            print(f"Error al guardar permisos: {error}")
-            mostrar_notificacion(pagina, "No se pudieron guardar los permisos.", error=True)
+            avisar_error("No se pudieron guardar los permisos.", error)
             return
-        mostrar_notificacion(pagina, "Permisos guardados.")
+        mostrar_notificacion(pagina, f"Permisos de {facturadores[lista_facturadores.value]['nombre']} guardados.")
 
-    # ================== SECCIÓN: BITÁCORA ==================
+    boton_permisos = _principal("Guardar", ft.Icons.CHECK, guardar_permisos, disabled=True)
 
-    filtro_desde = ft.TextField(label="Desde (AAAA-MM-DD)", width=170, dense=True)
-    filtro_hasta = ft.TextField(label="Hasta (AAAA-MM-DD)", width=170, dense=True)
-    filtro_usuario = ft.Dropdown(label="Usuario", width=200, dense=True)
-    filtro_accion = ft.TextField(label="Acción", width=170, dense=True)
-    tabla_bitacora = ft.DataTable(
-        columns=[ft.DataColumn(ft.Text(t)) for t in
-                 ("Fecha", "Usuario", "Acción", "Detalle", "Autorizó", "Motivo")],
-        rows=[],
-        border=ft.Border.all(1, ft.Colors.BLACK_26),
-        border_radius=10,
-        vertical_lines=ft.BorderSide(1, ft.Colors.BLACK_26),
-        horizontal_lines=ft.BorderSide(1, ft.Colors.BLACK_26),
-    )
-    filas_bitacora = []  # las que muestra la tabla: son las que se exportan
+    def grupo_permisos(titulo, permisos):
+        filas = [ft.Text(titulo, size=15, weight=ft.FontWeight.BOLD, color=TINTA)]
+        for permiso, explicacion in permisos.items():
+            detalle = [ft.Text(explicacion, size=13, color=TINTA_SUAVE)]
+            if permiso == "descuentos":
+                detalle.append(campo_tope)
+            filas.append(ft.Column([casillas[permiso], ft.Container(ft.Column(detalle, spacing=8),
+                                                                    padding=ft.Padding.only(left=40))], spacing=0))
+        return panel(ft.Column(filas, spacing=12), expand=True)
 
-    def cargar_bitacora(e=None):
+    vista_permisos = _seccion(
+        "Permisos", "Lo que cada facturador hace sin pedir la clave de un administrador.", [boton_permisos],
+        ft.Row([lista_facturadores, ayuda_facturadores], spacing=12),
+        ft.Row([grupo_permisos(t, p) for t, p in GRUPOS_PERMISOS.items()], spacing=16,
+               vertical_alignment=ft.CrossAxisAlignment.START),
+        scroll=ft.ScrollMode.AUTO)
+
+    # ================== BITÁCORA ==================
+
+    filtro_desde = ft.TextField(label="Desde", hint_text="AAAA-MM-DD", width=170, dense=True, on_submit=lambda e: recargar())
+    filtro_hasta = ft.TextField(label="Hasta", hint_text="AAAA-MM-DD", width=170, dense=True, on_submit=lambda e: recargar())
+    filtro_usuario = ft.Dropdown(label="Usuario", width=180, dense=True, on_select=lambda e: recargar())
+    filtro_accion = ft.Dropdown(label="Acción", width=240, dense=True, menu_height=400, on_select=lambda e: recargar())
+    tabla_bitacora = _tabla("Fecha", "Usuario", "Acción", "Detalle", "Autorizó", "Motivo",
+                            data_row_min_height=48, data_row_max_height=float("inf"))
+    sin_bitacora = vacio(ft.Icons.HISTORY, "Nada anotado con estos filtros",
+                         "Aquí quedan las anulaciones, los descuentos y las demás acciones delicadas.")
+    filas_bitacora = []  # todas las del filtro, no solo la página visible: son las que se exportan
+
+    def fila_bitacora(f):
+        textos = (_fecha(f["fecha"]), f.get("nombre_usuario") or "-", nombre_accion(f["accion"]),
+                  f.get("detalle") or "", f.get("nombre_autoriza") or "", f.get("motivo") or "")
+        return ft.DataRow(cells=[ft.DataCell(ft.Text(t)) for t in textos])
+
+    paginador_bitacora = Paginador(pagina, tabla_bitacora, fila_bitacora)
+
+    def cargar_bitacora():
         try:
             filas = bitacoraModel.listar(
                 filtro_desde.value.strip() or None, filtro_hasta.value.strip() or None,
-                int(filtro_usuario.value) if filtro_usuario.value else None,
-                filtro_accion.value.strip() or None)
+                int(filtro_usuario.value) if filtro_usuario.value else None, filtro_accion.value or None)
             usuarios = adminController.listar_usuarios()
         except Exception as error:
-            print(f"Error al cargar la bitácora: {error}")
-            mostrar_notificacion(pagina, "No se pudo cargar la bitácora (revisa las fechas AAAA-MM-DD).", error=True)
+            avisar_error("No se pudo cargar la bitácora (revisa las fechas AAAA-MM-DD).", error)
             return
         filas_bitacora[:] = filas
-        tabla_bitacora.rows = [
-            ft.DataRow(cells=[ft.DataCell(ft.Text(formatear_fecha(f["fecha"]))),
-                              ft.DataCell(ft.Text(f.get("nombre_usuario") or "-")),
-                              ft.DataCell(ft.Text(f["accion"])),
-                              ft.DataCell(ft.Text(f.get("detalle") or "")),
-                              ft.DataCell(ft.Text(f.get("nombre_autoriza") or "")),
-                              ft.DataCell(ft.Text(f.get("motivo") or ""))])
-            for f in filas]
+        paginador_bitacora.mostrar(filas)
+        tabla_bitacora.visible = bool(filas)
+        sin_bitacora.visible = not filas
         filtro_usuario.options = [ft.dropdown.Option(key="", text="Todos")] + [
             ft.dropdown.Option(key=str(u["id_usuario"]), text=u["nombre"]) for u in usuarios]
-        pagina.update()
+        acciones = {*ACCIONES, *(f["accion"] for f in filas)}
+        filtro_accion.options = [ft.dropdown.Option(key="", text="Todas")] + [
+            ft.dropdown.Option(key=a, text=nombre_accion(a)) for a in sorted(acciones, key=nombre_accion)]
 
     async def exportar_bitacora(e):
         destino = await selector_archivos.save_file(
@@ -724,487 +562,100 @@ def admin_panel_view(contexto: Contexto) -> Seccion:
         if not destino:
             return
         try:
-            exportarBitacora.exportar(filas_bitacora, destino)
-            mostrar_notificacion(pagina, f"Bitácora guardada en: {destino}")
+            exportarBitacora.exportar([{**f, "accion": nombre_accion(f["accion"])} for f in filas_bitacora], destino)
         except Exception as error:
-            print(f"Error al exportar la bitácora: {error}")
-            mostrar_notificacion(pagina, "No se pudo exportar la bitácora.", error=True)
+            avisar_error("No se pudo exportar la bitácora.", error)
+            return
+        mostrar_notificacion(pagina, f"Bitácora guardada en: {destino}")
 
-    # ================== SECCIÓN: RESPALDO ==================
+    vista_bitacora = _seccion(
+        "Bitácora", "Quién hizo qué y quién lo autorizó. Muestra las últimas 500 acciones del filtro.",
+        [ft.OutlinedButton("Exportar a Excel", icon=ft.Icons.SAVE_ALT, height=40, on_click=exportar_bitacora)],
+        ft.Row([filtro_desde, filtro_hasta, filtro_usuario, filtro_accion,
+                ft.IconButton(ft.Icons.SEARCH, tooltip="Buscar (Enter)", on_click=lambda e: recargar()),
+                ft.Container(expand=True), paginador_bitacora.barra], spacing=8),
+        _marco(tabla_bitacora, sin_bitacora))
+
+    # ================== RESPALDO ==================
 
     async def generar_respaldo(e):
         """Pide dónde guardar y genera el respaldo .sql de la base de datos."""
-        fecha = datetime.now().strftime("%Y%m%d_%H%M%S")
         destino = await selector_archivos.save_file(
             dialog_title="Guardar respaldo de la base de datos",
-            file_name=f"respaldo_{DB_NAME}_{fecha}.sql",
+            file_name=f"respaldo_{DB_NAME}_{datetime.now():%Y%m%d_%H%M%S}.sql",
             file_type=ft.FilePickerFileType.CUSTOM,
             allowed_extensions=["sql"],
         )
         if not destino:
-            return  # El usuario canceló el diálogo de guardado
-
+            return
         try:
             adminController.generar_respaldo(destino)
-            mostrar_notificacion(pagina, f"Respaldo guardado en: {destino}")
         except ValueError as error:
             mostrar_notificacion(pagina, str(error), error=True)
-        except Exception as error:
-            print(f"Error al generar respaldo: {error}")
-            mostrar_notificacion(pagina, "No se pudo generar el respaldo.", error=True)
-
-    # ================== NAVEGACIÓN ENTRE SECCIONES ==================
-
-    def crear_boton_seccion(nombre, texto, icono):
-        """Crea un botón de sección del panel (se resalta cuando está activo)."""
-        return ft.Button(
-            texto,
-            icon=icono,
-            width=170,
-            height=44,
-            style=ft.ButtonStyle(
-                shape=ft.RoundedRectangleBorder(radius=10),
-                text_style=ft.TextStyle(size=15, weight="bold"),
-            ),
-            on_click=lambda e: mostrar_seccion(nombre),
-        )
-
-    def resaltar_boton_activo():
-        """Pinta de azul el botón de la sección activa y deja los demás neutros."""
-        for nombre, boton in botones_secciones.items():
-            activo = nombre == seccion_actual["valor"]
-            boton.style = ft.ButtonStyle(
-                shape=ft.RoundedRectangleBorder(radius=10),
-                text_style=ft.TextStyle(size=15, weight="bold"),
-                bgcolor=ft.Colors.BLUE_700 if activo else None,
-                color=ft.Colors.WHITE if activo else None,
-            )
-
-    def mostrar_seccion(nombre):
-        """Muestra solo el contenedor de la sección elegida."""
-        seccion_actual["valor"] = nombre
-        contenedores = {
-            "indicadores": contenedor_indicadores,
-            "usuarios": contenedor_usuarios,
-            "productos": contenedor_productos,
-            "negocio": contenedor_negocio,
-            "permisos": contenedor_permisos,
-            "bitacora": contenedor_bitacora,
-            "respaldo": contenedor_respaldo,
-        }
-        for clave, contenedor in contenedores.items():
-            contenedor.visible = clave == nombre
-        resaltar_boton_activo()
-        pagina.update()
-        if nombre in ("permisos", "bitacora"):
-            recargar_seccion_actual()
-
-    def recargar_seccion_actual():
-        """Recarga los datos de la sección que está visible (atajo F5)."""
-        if seccion_actual["valor"] == "indicadores":
-            cargar_indicadores()
-        elif seccion_actual["valor"] == "usuarios":
-            cargar_usuarios()
-        elif seccion_actual["valor"] == "productos":
-            cargar_productos()
-        elif seccion_actual["valor"] == "permisos":
-            cargar_facturadores()
-        elif seccion_actual["valor"] == "bitacora":
-            cargar_bitacora()
-        # Respaldo no tiene datos que recargar
-
-    # ================== CONTENIDO DE CADA SECCIÓN ==================
-
-    # -------- Indicadores --------
-    contenedor_indicadores = ft.Container(
-        expand=True,
-        visible=True,
-        content=ft.Column(
-            [
-                ft.Row(
-                    [
-                        ft.Text("Resumen del sistema", size=17, weight="bold"),
-                        ft.Button(
-                            "Recargar [F5]",
-                            icon=ft.Icons.REFRESH,
-                            on_click=lambda e: cargar_indicadores(),
-                            width=180,
-                            height=40,
-                        ),
-                    ],
-                    alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
-                ),
-                ft.Divider(),
-                ft.Column(
-                    [
-                        fila_tarjetas,
-                        ft.Text("Últimas ventas registradas", size=15, weight="bold"),
-                        ft.Row(
-                            [tabla_ventas],
-                            scroll=ft.ScrollMode.ALWAYS,
-                        ),
-                    ],
-                    expand=True,
-                    scroll=ft.ScrollMode.ALWAYS,
-                    spacing=15,
-                ),
-            ],
-            expand=True,
-            spacing=10,
-        ),
-    )
-
-    # -------- Usuarios --------
-    btn_nuevo_usuario = ft.Button(
-        "➕ Nuevo usuario",
-        icon=ft.Icons.PEOPLE_ALT,
-        on_click=lambda e: dialogo_usuario(),
-        width=200,
-        height=40,
-        style=ft.ButtonStyle(
-            shape=ft.RoundedRectangleBorder(radius=10),
-            text_style=ft.TextStyle(size=15, weight="bold"),
-        ),
-    )
-    btn_recargar_usuarios = ft.Button(
-        "Recargar [F5]",
-        icon=ft.Icons.REFRESH,
-        on_click=lambda e: cargar_usuarios(),
-        width=180,
-        height=40,
-    )
-
-    contenedor_usuarios = ft.Container(
-        expand=True,
-        visible=False,
-        content=ft.Column(
-            [
-                ft.Row(
-                    [
-                        ft.Text("Gestión de usuarios", size=17, weight="bold"),
-                        contador_usuarios,
-                        ft.Row([btn_recargar_usuarios, btn_nuevo_usuario], spacing=5),
-                    ],
-                    alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
-                    vertical_alignment=ft.CrossAxisAlignment.CENTER,
-                ),
-                ft.Divider(),
-                ft.Container(
-                    expand=True,
-                    content=ft.Column(
-                        [ft.Row([tabla_usuarios], scroll=ft.ScrollMode.ALWAYS)],
-                        expand=True,
-                        scroll=ft.ScrollMode.ALWAYS,
-                    ),
-                ),
-            ],
-            expand=True,
-            spacing=10,
-        ),
-    )
-
-    # -------- Productos --------
-    btn_buscar_producto = ft.Button(
-        "Buscar",
-        icon=ft.Icons.SEARCH,
-        on_click=lambda e: cargar_productos(),
-        width=130,
-        height=40,
-    )
-    btn_nuevo_producto = ft.Button(
-        "➕ Nuevo producto",
-        icon=ft.Icons.INVENTORY_2,
-        on_click=lambda e: dialogo_producto(),
-        width=220,
-        height=40,
-        style=ft.ButtonStyle(
-            shape=ft.RoundedRectangleBorder(radius=10),
-            text_style=ft.TextStyle(size=15, weight="bold"),
-        ),
-    )
-    btn_recargar_productos = ft.Button(
-        "Recargar [F5]",
-        icon=ft.Icons.REFRESH,
-        on_click=lambda e: cargar_productos(),
-        width=180,
-        height=40,
-    )
-
-    contenedor_productos = ft.Container(
-        expand=True,
-        visible=False,
-        content=ft.Column(
-            [
-                ft.Row(
-                    [
-                        ft.Text("Gestión de productos", size=17, weight="bold"),
-                        contador_productos,
-                        campo_buscar,
-                        ft.Row(
-                            [btn_buscar_producto, btn_recargar_productos, btn_nuevo_producto],
-                            spacing=5,
-                        ),
-                    ],
-                    alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
-                    vertical_alignment=ft.CrossAxisAlignment.CENTER,
-                ),
-                ft.Divider(),
-                ft.Container(
-                    expand=True,
-                    content=ft.Column(
-                        [ft.Row([tabla_productos], scroll=ft.ScrollMode.ALWAYS)],
-                        expand=True,
-                        scroll=ft.ScrollMode.ALWAYS,
-                    ),
-                ),
-            ],
-            expand=True,
-            spacing=10,
-        ),
-    )
-
-    # -------- Negocio --------
-    cfg = configModel.todas()
-    campo_nombre_negocio = ft.TextField(label="Nombre del negocio", width=400, value=cfg["nombre_negocio"])
-    campo_nit = ft.TextField(label="NIT", width=400, value=cfg["nit"])
-    campo_direccion = ft.TextField(label="Dirección", width=400, value=cfg["direccion"])
-    campo_telefono = ft.TextField(label="Teléfono", width=400, value=cfg["telefono"])
-    logo_nuevo = {"ruta": None}  # logo elegido, se copia al guardar
-    vista_logo = ft.Image(src=logo_ui(), width=96, height=96)
-
-    async def elegir_logo(e):
-        archivos = await selector_archivos.pick_files(
-            dialog_title="Elegir logo", file_type=ft.FilePickerFileType.IMAGE
-        )
-        if archivos:
-            logo_nuevo["ruta"] = archivos[0].path
-            vista_logo.src = archivos[0].path
-            pagina.update()
-
-    def guardar_negocio(e=None):
-        nombre = campo_nombre_negocio.value.strip()
-        if not nombre:
-            mostrar_notificacion(pagina, "El nombre del negocio es obligatorio.", error=True)
             return
-        valores = {
-            "nombre_negocio": nombre,
-            "nit": campo_nit.value.strip(),
-            "direccion": campo_direccion.value.strip(),
-            "telefono": campo_telefono.value.strip(),
-        }
+        except Exception as error:
+            avisar_error("No se pudo generar el respaldo.", error)
+            return
+        mostrar_notificacion(pagina, f"Respaldo guardado en: {destino}")
+
+    vista_respaldo = _seccion(
+        "Respaldo", "Una copia de todo el sistema en un archivo .sql.",
+        [_principal("Generar respaldo", ft.Icons.SAVE_ALT, generar_respaldo)],
+        panel(ft.Column([
+            ft.Text("Guarda la copia fuera de este computador, por ejemplo en una memoria USB.", size=15, color=TINTA),
+            ft.Text("Se restaura con phpMyAdmin o la consola de MySQL. Necesita mysqldump, que viene con MySQL, "
+                    "Laragon o XAMPP.", size=13, color=TINTA_SUAVE),
+            ft.Divider(height=1, color=BORDE),
+            *[ft.Row([ft.Container(ft.Text(nombre, size=13, color=TINTA_SUAVE), width=120), ft.Text(valor, color=TINTA)])
+              for nombre, valor in (("Base de datos", DB_NAME), ("Servidor", f"{DB_HOST}:{DB_PORT}"), ("Usuario", DB_USER))],
+        ], spacing=12)))
+
+    # ================== NAVEGACIÓN ==================
+
+    vistas = {"inicio": vista_inicio, "usuarios": vista_usuarios, "productos": vista_productos,
+              "negocio": vista_negocio, "permisos": vista_permisos, "bitacora": vista_bitacora,
+              "respaldo": vista_respaldo}
+    cargadores = {"inicio": cargar_inicio, "usuarios": cargar_usuarios, "productos": cargar_productos,
+                  "negocio": cargar_negocio, "permisos": cargar_facturadores, "bitacora": cargar_bitacora}
+    pestanas = {clave: ft.Container(ft.TextButton(texto, icon=icono, on_click=lambda e, c=clave: mostrar(c)))
+                for clave, (texto, icono) in SECCIONES.items()}
+    cuerpo = ft.Container(expand=True)
+
+    def recargar():
+        """Vuelve a leer los datos de la sección visible (respaldo no tiene)."""
         try:
-            if logo_nuevo["ruta"]:
-                destino_logo = ruta_logo_guardado()
-                if not (os.path.exists(destino_logo) and os.path.samefile(logo_nuevo["ruta"], destino_logo)):
-                    shutil.copyfile(logo_nuevo["ruta"], destino_logo)
-                valores["logo"] = "assets/logo_negocio.png"
-                logo_nuevo["ruta"] = None
-            configModel.guardar(valores)
+            if actual in cargadores:
+                cargadores[actual]()
         except Exception as error:
-            print(f"Error al guardar el negocio: {error}")
-            mostrar_notificacion(pagina, "No se pudo guardar los datos del negocio.", error=True)
-            return
-        pagina.title = titulo_ventana()
-        vista_logo.src = logo_ui()
+            avisar_error(f"No se pudo cargar {SECCIONES[actual][0]}.", error)
         pagina.update()
-        mostrar_notificacion(pagina, "Datos del negocio guardados.")
 
-    contenedor_negocio = ft.Container(
-        expand=True,
-        visible=False,
-        content=ft.Column(
-            [
-                ft.Text("Datos del negocio", size=17, weight="bold"),
-                ft.Divider(),
-                campo_nombre_negocio, campo_nit, campo_direccion, campo_telefono,
-                ft.Row([vista_logo, ft.Button("Elegir logo", icon=ft.Icons.IMAGE, on_click=elegir_logo)], spacing=15),
-                ft.Button("Guardar", icon=ft.Icons.SAVE, bgcolor=ft.Colors.GREEN, color=ft.Colors.WHITE,
-                          width=200, height=44, on_click=guardar_negocio),
-            ],
-            expand=True,
-            spacing=12,
-            scroll=ft.ScrollMode.AUTO,
-        ),
-    )
-
-    # -------- Permisos --------
-    contenedor_permisos = ft.Container(
-        expand=True,
-        visible=False,
-        content=ft.Column(
-            [
-                ft.Text("Permisos por facturador", size=17, weight="bold"),
-                ft.Divider(),
-                lista_facturadores,
-                *[ft.Row([c, campo_tope] if p == "descuentos" else [c]) for p, c in casillas.items()],
-                ft.Button("Guardar", icon=ft.Icons.SAVE, bgcolor=ft.Colors.GREEN, color=ft.Colors.WHITE,
-                          width=200, height=44, on_click=guardar_permisos),
-            ],
-            expand=True,
-            spacing=8,
-            scroll=ft.ScrollMode.AUTO,
-        ),
-    )
-
-    # -------- Bitácora --------
-    contenedor_bitacora = ft.Container(
-        expand=True,
-        visible=False,
-        content=ft.Column(
-            [
-                ft.Text("Bitácora de acciones", size=17, weight="bold"),
-                ft.Row([filtro_desde, filtro_hasta, filtro_usuario, filtro_accion,
-                        ft.Button("Buscar", icon=ft.Icons.SEARCH, on_click=cargar_bitacora, height=40),
-                        ft.Button("Exportar a Excel", icon=ft.Icons.SAVE_ALT, on_click=exportar_bitacora, height=40)],
-                       spacing=8, wrap=True),
-                ft.Divider(),
-                ft.Container(
-                    expand=True,
-                    content=ft.Column(
-                        [ft.Row([tabla_bitacora], scroll=ft.ScrollMode.ALWAYS)],
-                        expand=True,
-                        scroll=ft.ScrollMode.ALWAYS,
-                    ),
-                ),
-            ],
-            expand=True,
-            spacing=10,
-        ),
-    )
-
-    # -------- Respaldo --------
-    btn_generar_respaldo = ft.Button(
-        "💾 Generar respaldo (.sql)",
-        icon=ft.Icons.SAVE_ALT,
-        bgcolor=ft.Colors.GREEN,
-        color=ft.Colors.WHITE,
-        width=280,
-        height=50,
-        on_click=generar_respaldo,
-        style=ft.ButtonStyle(
-            shape=ft.RoundedRectangleBorder(radius=10),
-            text_style=ft.TextStyle(size=16, weight="bold"),
-        ),
-    )
-
-    contenedor_respaldo = ft.Container(
-        expand=True,
-        visible=False,
-        content=ft.Column(
-            [
-                ft.Text("Respaldo de la base de datos", size=17, weight="bold"),
-                ft.Divider(),
-                ft.Container(
-                    padding=30,
-                    border_radius=15,
-                    bgcolor=ft.Colors.WHITE,
-                    shadow=ft.BoxShadow(
-                        blur_radius=12,
-                        spread_radius=2,
-                        color=ft.Colors.BLACK_12
-                    ),
-                    content=ft.Column(
-                        [
-                            ft.Text("Base de datos del sistema", size=16, weight="bold"),
-                            ft.Text(f"Base de datos: {DB_NAME}"),
-                            ft.Text(f"Servidor: {DB_HOST}:{DB_PORT}"),
-                            ft.Text(f"Usuario: {DB_USER}"),
-                            ft.Divider(),
-                            ft.Text(
-                                "El respaldo guarda todas las tablas del sistema en un archivo "
-                                ".sql que puedes restaurar con phpMyAdmin o la consola de MySQL.",
-                                size=13,
-                            ),
-                            ft.Text(
-                                "Requiere que 'mysqldump' esté disponible en el sistema "
-                                "(viene instalado junto con MySQL, Laragon o XAMPP).",
-                                size=13,
-                                color=ft.Colors.BLACK_54,
-                            ),
-                            btn_generar_respaldo,
-                        ],
-                        horizontal_alignment=ft.CrossAxisAlignment.CENTER,
-                        spacing=15,
-                    ),
-                ),
-            ],
-            expand=True,
-            spacing=10,
-        ),
-    )
-
-    # ================== ESTRUCTURA DEL PANEL ==================
-
-    botones_secciones = {
-        "indicadores": crear_boton_seccion("indicadores", "📊 Indicadores", ft.Icons.DASHBOARD),
-        "usuarios": crear_boton_seccion("usuarios", "👥 Usuarios", ft.Icons.PEOPLE_ALT),
-        "productos": crear_boton_seccion("productos", "📦 Productos", ft.Icons.INVENTORY_2),
-        "negocio": crear_boton_seccion("negocio", "🏪 Negocio", ft.Icons.STORE),
-        "permisos": crear_boton_seccion("permisos", "🔐 Permisos", ft.Icons.LOCK),
-        "bitacora": crear_boton_seccion("bitacora", "📜 Bitácora", ft.Icons.HISTORY),
-        "respaldo": crear_boton_seccion("respaldo", "💾 Respaldo", ft.Icons.SAVE_ALT),
-    }
+    def mostrar(clave):
+        nonlocal actual
+        actual = clave
+        cuerpo.content = vistas[clave]
+        for c, pestana in pestanas.items():
+            activa = c == clave
+            pestana.border = ft.Border.only(bottom=ft.BorderSide(3, AZUL if activa else ft.Colors.TRANSPARENT))
+            pestana.content.style = ft.ButtonStyle(
+                color=AZUL if activa else TINTA_SUAVE, bgcolor=AZUL_SUAVE if activa else None,
+                text_style=ft.TextStyle(size=14, weight=ft.FontWeight.BOLD if activa else ft.FontWeight.W_500))
+        if clave == "negocio" and negocio_cargado:
+            pagina.update()  # releer borraría lo que se esté escribiendo
+        else:
+            recargar()
 
     def teclado(e: ft.KeyboardEvent) -> bool:
-        """F5 recarga la sección actual."""
+        """F5 recarga la sección visible."""
         if e.key == "F5":
-            recargar_seccion_actual()
+            recargar()
             return True
         return False
 
-    # Encabezado de sección, como en Inventario
-    header = ft.Row([ft.Text("Panel de administración", size=17, weight="bold"),
-                     ft.Text(f"Administrador: {admin.get('nombre', '')}", size=15)],
-                    spacing=15)
+    navegacion = ft.Container(
+        ft.Row([*pestanas.values(), ft.Container(expand=True),
+                ft.TextButton("Recargar (F5)", icon=ft.Icons.REFRESH, on_click=lambda e: recargar())], spacing=4),
+        border=ft.Border.only(bottom=ft.BorderSide(1, BORDE)))
 
-    contenido = (
-        ft.Column(
-            [
-                header,
-                ft.Container(
-                    bgcolor=ft.Colors.WHITE,
-                    border=ft.Border.all(1, ft.Colors.BLACK),
-                    padding=ft.Padding.symmetric(horizontal=20, vertical=10),
-                    content=ft.Row(
-                        list(botones_secciones.values()),
-                        alignment=ft.MainAxisAlignment.CENTER,
-                        spacing=15,
-                    ),
-                ),
-                ft.Container(
-                    expand=True,
-                    padding=20,
-                    content=ft.Column(
-                        [
-                            contenedor_indicadores,
-                            contenedor_usuarios,
-                            contenedor_productos,
-                            contenedor_negocio,
-                            contenedor_permisos,
-                            contenedor_bitacora,
-                            contenedor_respaldo,
-                        ],
-                        expand=True,
-                        spacing=0,
-                    ),
-                ),
-            ],
-            expand=True,
-            spacing=8,
-        )
-    )
-
-    # Resalto el botón de la sección con la que arranca el panel
-    resaltar_boton_activo()
-
-    # Usuarios ya cargada al abrir: si no, la pestaña salía vacía hasta Recargar
-    try:
-        cargar_usuarios()
-    except Exception as err:
-        print(f"No se pudo cargar la lista de usuarios: {err}")
-
-    # Los datos se recargan cada vez que se entra al panel (ya montado)
-    def al_mostrar():
-        recargar_seccion_actual()
-
-    return Seccion(contenido=contenido, al_teclado=teclado, al_mostrar=al_mostrar)
+    return Seccion(contenido=ft.Column([navegacion, cuerpo], expand=True, spacing=16),
+                   al_teclado=teclado, al_mostrar=lambda: mostrar(actual))
