@@ -19,7 +19,7 @@ OPCIONES = ("logo", "nit", "direccion", "telefono", "cliente", "cajero", "codigo
 def _es_virtual(p: dict) -> bool:
     """True si no imprime en papel (PDF, OneNote...): suelen abrir una ventana para guardar."""
     return any(v in f"{p['pPortName']} {p['pDriverName']}".lower()
-               for v in ("nul:", "portprompt", "onenote", "print to pdf", "virtual", "xps document"))
+               for v in ("nul:", "portprompt", "onenote", "print to pdf", "xps document"))
 
 
 def instaladas() -> list[dict]:
