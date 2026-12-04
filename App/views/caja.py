@@ -27,7 +27,7 @@ def caja(contexto: Contexto) -> Seccion:
     ve_todos = tiene(usuario, "ver_cierres")
 
     estado = ft.Text(size=16)
-    boton_turno = ft.Button(on_click=lambda e: alternar_turno())
+    boton_turno = ft.Button("Abrir caja", on_click=lambda e: alternar_turno())
     desde = ft.TextField(label="Desde (AAAA-MM-DD)", width=190, value=date.today().isoformat())
     hasta = ft.TextField(label="Hasta (AAAA-MM-DD)", width=190, value=date.today().isoformat())
     tabla = ft.DataTable(columns=[ft.DataColumn(ft.Text(t)) for t in (

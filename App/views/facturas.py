@@ -10,6 +10,7 @@ Tres estados dentro de la misma sección:
 """
 
 from datetime import datetime
+from types import SimpleNamespace
 
 import flet as ft
 
@@ -21,13 +22,14 @@ from controllers.facturasController import (
 )
 from models import bitacoraModel
 from models.actualizarDocumentosModel import METODOS_PAGO
-from ui.componentes import aviso, aviso_pdf, boton_accion
+from ui.componentes import Paginador, aviso, aviso_pdf, boton_accion
 from ui.shell import Seccion, Contexto
+from ui.tema import TINTA_SUAVE
 from utils.InformeExcel import crear_informe_tabla
 from utils.buscarCliente import buscar_cliente_view
 from utils.buscarProducto import buscar_producto_view
 from utils.buscarProveedor import buscar_proveedor_view
-from utils.tablaDocumentos import pintar_documentos
+from utils.tablaDocumentos import fila_documento
 
 _COLUMNAS_NORMAL = ["Tipo", "Número", "Fecha", "Cliente/Proveedor", "Usuario", "Total", "Productos", "Notas"]
 _COLUMNAS_DETALLADO = ["N° Venta", "Fecha", "Cliente", "Usuario", "Producto", "Cantidad", "V. Unitario",
@@ -72,28 +74,34 @@ def facturas(contexto: Contexto) -> Seccion:
     contador = ft.Text("Documentos encontrados: 0", size=15, weight="bold")
     tabla = ft.DataTable(columns=[ft.DataColumn(ft.Text(c)) for c in _COLUMNAS_NORMAL], rows=[], border_radius=10)
 
-    def pintar_detallado(documentos):
-        tabla.columns = [ft.DataColumn(ft.Text(c)) for c in _COLUMNAS_DETALLADO]
-        tabla.rows.clear()
-        for d in documentos:
-            tabla.rows.append(ft.DataRow(cells=[ft.DataCell(ft.Text(t)) for t in (
-                str(d["numero"]), _texto_fecha(d.get("fecha")), str(d.get("tercero", "-")),
-                str(d.get("usuario", "-")), str(d.get("producto", "-")), _cantidad(d.get("cantidad", 0)),
-                f"${d.get('precio_unitario', 0):,.2f}", f"${d.get('subtotal', 0):,.2f}", str(d.get("notas", "-")),
-            )]))
-        contador.value = f"Líneas encontradas: {len(documentos)}"
+    def fila_detallada(d):
+        return ft.DataRow(cells=[ft.DataCell(ft.Text(t)) for t in (
+            str(d["numero"]), _texto_fecha(d.get("fecha")), str(d.get("tercero", "-")),
+            str(d.get("usuario", "-")), str(d.get("producto", "-")), _cantidad(d.get("cantidad", 0)),
+            f"${d.get('precio_unitario', 0):,.2f}", f"${d.get('subtotal', 0):,.2f}", str(d.get("notas", "-")),
+        )])
+
+    detallado = False  # lo que hay pintado, aunque después cambien el filtro
+
+    def hacer_fila(d):
+        fila = fila_detallada(d) if detallado else fila_documento(d)
+        tipo = "VENTA" if detallado else d["tipo"]
+        fila.on_select_change = lambda _: abrir(tipo, d["numero"])
+        return fila
+
+    paginas = Paginador(pagina, tabla, hacer_fila)
 
     def pintar_lista(documentos):
+        nonlocal detallado
         documentos = documentos or []
-        if tipo_filtro.value == "VENTAS DETALLADAS":
-            pintar_detallado(documentos)
-            tipos = ["VENTA"] * len(documentos)
-        else:
-            tabla.columns = [ft.DataColumn(ft.Text(c)) for c in _COLUMNAS_NORMAL]
-            pintar_documentos(tabla, contador, documentos)
-            tipos = [d["tipo"] for d in documentos]
-        for fila, doc, tipo in zip(tabla.rows, documentos, tipos):
-            fila.on_select_change = lambda _, t=tipo, n=doc["numero"]: abrir(t, n)
+        detallado = tipo_filtro.value == "VENTAS DETALLADAS"
+        tabla.columns = [ft.DataColumn(ft.Text(c)) for c in (_COLUMNAS_DETALLADO if detallado else _COLUMNAS_NORMAL)]
+        contador.value = f"{'Líneas encontradas' if detallado else 'Documentos encontrados'}: {len(documentos)}"
+        paginas.mostrar(documentos)
+
+    def crear_informe():
+        # Exporta todo lo encontrado, no solo la página visible
+        crear_informe_tabla(pagina, SimpleNamespace(columns=tabla.columns, rows=paginas.todas_las_filas()))
 
     def cargar():
         """Muestra la lista con los filtros de ahora (sin filtros llena con todo)."""
@@ -150,10 +158,11 @@ def facturas(contexto: Contexto) -> Seccion:
                 ft.Button("Buscar", on_click=lambda _: cargar()),
                 ft.Button("Limpiar", on_click=lambda _: limpiar())], wrap=True, spacing=10),
         ft.Row([ft.Button("Recargar [F5]", on_click=lambda _: cargar()),
-                ft.Button("Crear Informe [F2]", on_click=lambda _: crear_informe_tabla(pagina, tabla))], spacing=5),
+                ft.Button("Crear Informe [F2]", on_click=lambda _: crear_informe())], spacing=5),
         ft.Text("Toque una fila para abrir el documento.", size=12, italic=True),
         ft.Divider(),
         ft.Column([ft.Row([tabla], scroll=ft.ScrollMode.AUTO)], expand=True, scroll=ft.ScrollMode.AUTO),
+        paginas.barra,
     ], expand=True, spacing=12))
 
     # ================== SOLO LECTURA ==================
@@ -252,11 +261,15 @@ def facturas(contexto: Contexto) -> Seccion:
         casillas = [ft.Checkbox(label=f"{p['nombre']} ({p['cantidad']:g})", value=True, data=p["id"])
                     for p in productos_a_elegir(doc["lineas"])]
         por_producto = ft.Column(casillas, visible=False)
+
+        def nota(texto):
+            return ft.Container(ft.Text(texto, size=12, color=TINTA_SUAVE), padding=ft.Padding.only(left=40, bottom=6))
+
         opcion = ft.RadioGroup(value="todo", content=ft.Column([
-            ft.Radio(value="todo", label="Devolver todo al inventario: el producto volvió en buen estado"),
-            ft.Radio(value="nada", label="No devolver: el producto no volvió o está dañado"),
+            ft.Radio(value="todo", label="Devolver todo al inventario"), nota("El producto volvió en buen estado."),
+            ft.Radio(value="nada", label="No devolver"), nota("El producto no volvió o está dañado."),
             ft.Radio(value="elegir", label="Elegir por producto"),
-        ]), on_change=lambda e: (setattr(por_producto, "visible", e.control.value == "elegir"), pagina.update()))
+        ], spacing=2), on_change=lambda e: (setattr(por_producto, "visible", e.control.value == "elegir"), pagina.update()))
 
         def a_devolver():
             if opcion.value == "nada":
@@ -447,7 +460,7 @@ def facturas(contexto: Contexto) -> Seccion:
         if estado["vista"] == "lista" and e.key == "F5":
             cargar()
         elif estado["vista"] == "lista" and e.key == "F2":
-            crear_informe_tabla(pagina, tabla)
+            crear_informe()
         elif estado["vista"] == "detalle" and e.key == "Escape":
             cargar()
         else:

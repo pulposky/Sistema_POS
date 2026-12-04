@@ -1,132 +1,95 @@
 """
-Vista de inicio de sesión del sistema POS.
+Vista de inicio de sesión: marca del negocio a la izquierda y formulario a la derecha.
 
-Muestra un formulario con campos de usuario y contraseña dentro de una tarjeta
-centrada. Devuelve una Seccion que la carcasa (ui/shell.py) muestra sin menú.
-
-Atajos de teclado:
-    Enter  -> Intenta iniciar sesión (desde cualquier campo).
-
-Navegación:
-    al_entrar(d) -> La carcasa entra al sistema con el usuario autenticado.
+Enter pasa del usuario a la contraseña y, desde la contraseña, ingresa.
+al_entrar(usuario) -> la carcasa (ui/shell.py) reemplaza esta pantalla por el menú.
 """
 
+from datetime import date
+
 import flet as ft
+
 from models import loginModel
 from ui.shell import Seccion
-from utils.marca import logo_ui
-# =========================================================
-# LOGIN
-# =========================================================
+from ui.tema import AZUL, AZUL_OSCURO, COLOR_BORRAR, RADIO, RADIO_PANEL, TINTA, TINTA_SUAVE
+from utils.marca import datos_negocio, logo_ui
+
+_DIAS = ("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")
+_MESES = ("enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre",
+          "noviembre", "diciembre")
+
+
+def _fecha_larga(d: date) -> str:
+    return f"{_DIAS[d.weekday()]} {d.day} de {_MESES[d.month - 1]} de {d.year}".capitalize()
+
+
 def login_view(pagina: ft.Page, al_entrar) -> Seccion:
-    """
-    Construye la pantalla de login y maneja la autenticación.
+    """Construye la pantalla de login y maneja la autenticación."""
 
-    Parámetros:
-        pagina     -> Instancia de la página Flet actual.
-        al_entrar  -> Callback al autenticarse; recibe el diccionario del usuario.
-    """
-
-    # ---------------- FUNCIONES ----------------
-
-    # Valido el usuario y la contraseña cuando el usuario intenta ingresar
-    def actualizar_mensaje():
-        """Valida credenciales y navega al menú si son correctas."""
-        if usuario.value == "" and password.value == "":
-            # Ambos campos vacíos: muestro advertencia en naranja
-            mensaje.value = "Ingresa tu usuario y contraseña."
-            mensaje.color = "orange"
-        else:
-            # Si las credenciales son correctas navego al menu
-            resultado = loginModel.iniciar_sesion(usuario.value, password.value)
-            if resultado:
-                # Login exitoso: la carcasa reemplaza esta pantalla por el menú
-                al_entrar(resultado)
-                return
-            elif loginModel.ultimo_bloqueo:
-                # Demasiados fallos: aviso hasta qué hora no se puede entrar
-                mensaje.value = ("Usuario bloqueado por demasiados intentos. "
-                                 f"Podrá entrar a las {loginModel.ultimo_bloqueo:%H:%M}, "
-                                 "o pide a un administrador que lo desbloquee.")
-                mensaje.color = "red"
-            else:
-                # Credenciales incorrectas: muestro mensaje en rojo
-                mensaje.value = "Usuario o contraseña incorrectos."
-                mensaje.color = "red"
-
-        # Refresco la pantalla para mostrar el mensaje actualizado
+    def mostrar_error(texto: str, campo: ft.TextField):
+        mensaje.value = texto
+        caja_mensaje.visible = True
         pagina.update()
+        pagina.run_task(campo.focus)
 
-    # ---------------- CONTROLES ----------------
+    def ingresar(e=None):
+        if not (usuario.value or "").strip():
+            mostrar_error("Escribe tu usuario.", usuario)
+            return
+        if not password.value:
+            mostrar_error("Escribe tu contraseña.", password)
+            return
+        resultado = loginModel.iniciar_sesion(usuario.value, password.value)
+        if resultado:
+            al_entrar(resultado)
+        elif loginModel.ultimo_bloqueo:
+            mostrar_error(f"Usuario bloqueado por demasiados intentos. Podrá entrar a las "
+                          f"{loginModel.ultimo_bloqueo:%H:%M}, o pide a un administrador que lo desbloquee.", password)
+        else:
+            mostrar_error("Usuario o contraseña incorrectos.", password)
 
-    # Campo de texto para el usuario
-    # autofocus=True coloca el cursor aquí al cargar la vista
-    # on_submit se dispara al presionar Enter
-    usuario = ft.TextField(
-        label="Usuario",
-        width=250,
-        autofocus=True,
-        on_submit=lambda e: actualizar_mensaje()
-    )
+    def a_password(e):
+        if password.value:
+            ingresar()
+        else:
+            pagina.run_task(password.focus)
 
-    # Campo de texto para la contraseña, oculta lo que escribe el usuario
-    # password=True oculta el texto con asteriscos
-    # can_reveal_password=True muestra un ícono de ojo para revelar la contraseña
-    password = ft.TextField(
-        label="Contraseña",
-        password=True,
-        width=250,
-        on_submit=lambda e: actualizar_mensaje(),
-        can_reveal_password=True
-    )
+    estilo = dict(height=56, border_radius=RADIO, border_color="#B8C2D0", focused_border_color=AZUL, text_size=16)
+    usuario = ft.TextField(label="Usuario", prefix_icon=ft.Icons.PERSON_OUTLINE, autofocus=True,
+                           on_submit=a_password, **estilo)
+    password = ft.TextField(label="Contraseña", prefix_icon=ft.Icons.LOCK_OUTLINE, password=True,
+                            can_reveal_password=True, on_submit=ingresar, **estilo)
+    mensaje = ft.Text(size=13, color=COLOR_BORRAR, expand=True)
+    caja_mensaje = ft.Container(
+        ft.Row([ft.Icon(ft.Icons.ERROR_OUTLINE, size=18, color=COLOR_BORRAR), mensaje],
+               vertical_alignment=ft.CrossAxisAlignment.START, spacing=8),
+        padding=12, bgcolor="#FDECEC", border_radius=RADIO, visible=False)
 
-    # Logo del negocio
-    logo = ft.Image(
-        src=logo_ui(),
-        width=200,
-        height=100
-    )
+    marca = ft.Container(
+        expand=5, bgcolor=AZUL_OSCURO, border_radius=RADIO_PANEL, padding=56,
+        content=ft.Column([
+            ft.Container(ft.Image(src=logo_ui(), width=72, height=72, fit=ft.BoxFit.CONTAIN),
+                         bgcolor=ft.Colors.WHITE, border_radius=RADIO_PANEL, padding=12),
+            ft.Column([
+                ft.Text(datos_negocio()["nombre"] or "Mi negocio", size=44, weight=ft.FontWeight.BOLD,
+                        color=ft.Colors.WHITE),
+                ft.Text("Punto de venta", size=20, color="#C9D8EE"),
+            ], spacing=4, tight=True),
+            ft.Text(_fecha_larga(date.today()), size=15, color="#C9D8EE"),
+        ], alignment=ft.MainAxisAlignment.SPACE_BETWEEN))
 
-    # Texto que muestra mensajes de error o exito
-    mensaje = ft.Text("")
+    formulario = ft.Container(
+        expand=6, alignment=ft.Alignment.CENTER,
+        content=ft.Container(width=380, content=ft.Column([
+            ft.Text("Inicia sesión", size=30, weight=ft.FontWeight.BOLD, color=TINTA),
+            ft.Text("Entra con tu usuario del punto de venta.", size=14, color=TINTA_SUAVE),
+            ft.Container(height=8),
+            usuario, password, caja_mensaje,
+            ft.Button("Ingresar", on_click=ingresar, height=52, width=380, bgcolor=AZUL, color=ft.Colors.WHITE,
+                      style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=RADIO),
+                                           text_style=ft.TextStyle(size=16, weight=ft.FontWeight.W_600))),
+            ft.Text("¿Olvidaste tu contraseña? Un administrador puede cambiarla.", size=13, color=TINTA_SUAVE),
+        ], spacing=16, tight=True)))
 
-    # Boton para iniciar sesion
-    # El texto indica que también puede usar Enter como atajo
-    btn_login = ft.Button(
-        "Ingresar [Enter]",
-        bgcolor="green",
-        color="white",
-        width=200,
-        on_click=lambda e: actualizar_mensaje()
-    )
-
-    # ---------------- INTERFAZ ----------------
-    # Construyo la interfaz como un Container con estilo de tarjeta (sombra y bordes redondeados)
-    # que contiene una Columna centrada con todos los controles apilados verticalmente
-    return Seccion(
-        ft.Container(
-            content=ft.Column(
-                [
-                    logo,                                      # Logo arriba
-                    ft.Text("Sistema de Punto de Venta", size=22, weight="bold"),  # Título
-                    ft.Text("Inicio de sesión"),               # Subtítulo
-                    usuario,                                    # Campo de usuario
-                    password,                                   # Campo de contraseña
-                    btn_login,                                  # Botón de ingreso
-                    mensaje                                     # Mensaje de éxito/error
-                ],
-                alignment=ft.MainAxisAlignment.CENTER,         # Centrado vertical
-                horizontal_alignment=ft.CrossAxisAlignment.CENTER,  # Centrado horizontal
-                spacing=15,                                    # Espacio entre elementos
-                tight=True                                     # Alto justo, para quedar centrada
-            ),
-            padding=30,                                        # Relleno interior
-            border_radius=15,                                  # Bordes redondeados
-            bgcolor=ft.Colors.WHITE,                           # Fondo blanco
-            shadow=ft.BoxShadow(                               # Sombra para efecto tarjeta
-                blur_radius=12,
-                spread_radius=2,
-                color=ft.Colors.BLACK_12
-            )
-        )
-    )
+    return Seccion(ft.Row([marca, formulario], expand=True, spacing=0,
+                          vertical_alignment=ft.CrossAxisAlignment.STRETCH))

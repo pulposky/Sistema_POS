@@ -110,7 +110,7 @@ class Shell:
         self._activa = login_view(self.pagina, self.entrar)
         self.pagina.on_keyboard_event = self._teclado
         self.pagina.clean()
-        self.pagina.add(ft.Container(self._activa.contenido, alignment=ft.Alignment.CENTER, expand=True))
+        self.pagina.add(ft.Container(self._activa.contenido, expand=True))
         self.pagina.update()
 
     def entrar(self, usuario: dict, clave="vender"):

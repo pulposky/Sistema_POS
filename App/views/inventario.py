@@ -14,7 +14,7 @@ import flet as ft
 
 from models.inventarioModel import obtener_informe_inventario
 from utils.InformeExcel import crear_informe_inventario
-from ui.componentes import aviso, boton_accion
+from ui.componentes import Paginador, aviso, boton_accion
 from ui.shell import Seccion, Contexto
 from ui.tema import COLOR_BORRAR, COLOR_COBRAR
 
@@ -36,23 +36,26 @@ def inventario(contexto: Contexto) -> Seccion:
         border_radius=10,
     )
 
+    def hacer_fila(producto):
+        stock = float(producto.get("stock_final", 0))
+        return ft.DataRow(cells=[
+            ft.DataCell(ft.Text(str(producto.get("codigo", "-")))),
+            ft.DataCell(ft.Text(producto.get("nombre", "Sin nombre"))),
+            *[ft.DataCell(ft.Text(formatear_cantidad(producto.get(k, 0))))
+              for k in ("entradas", "compras", "ventas", "remisiones")],
+            ft.DataCell(ft.Text(formatear_cantidad(stock), weight="bold",
+                                color=COLOR_BORRAR if stock <= 0 else COLOR_COBRAR)),
+            ft.DataCell(ft.Text(str(producto.get("unidad", "UND")))),
+        ])
+
+    paginas = Paginador(pagina, tabla_productos, hacer_fila)
+
     def cargar_productos():
         """Consulta movimientos y pinta el stock final de cada producto."""
         try:
             productos = obtener_informe_inventario()
             cantidad_productos.value = f"Productos en informe: {len(productos)}"
-            tabla_productos.rows.clear()
-            for producto in productos:
-                stock = float(producto.get("stock_final", 0))
-                tabla_productos.rows.append(ft.DataRow(cells=[
-                    ft.DataCell(ft.Text(str(producto.get("codigo", "-")))),
-                    ft.DataCell(ft.Text(producto.get("nombre", "Sin nombre"))),
-                    *[ft.DataCell(ft.Text(formatear_cantidad(producto.get(k, 0))))
-                      for k in ("entradas", "compras", "ventas", "remisiones")],
-                    ft.DataCell(ft.Text(formatear_cantidad(stock), weight="bold",
-                                        color=COLOR_BORRAR if stock <= 0 else COLOR_COBRAR)),
-                    ft.DataCell(ft.Text(str(producto.get("unidad", "UND")))),
-                ]))
+            paginas.mostrar(productos)
             pagina.update()
         except Exception as e:
             cantidad_productos.value = "No se pudo cargar el inventario"
@@ -87,6 +90,7 @@ def inventario(contexto: Contexto) -> Seccion:
         # Scroll vertical y horizontal para informes grandes
         ft.Column([ft.Row([tabla_productos], scroll=ft.ScrollMode.AUTO)],
                   expand=True, scroll=ft.ScrollMode.AUTO),
+        paginas.barra,
     ], expand=True, spacing=12))
 
     # El stock se recarga cada vez que se entra a la sección (ya montada)

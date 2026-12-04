@@ -1,35 +1,21 @@
 """Diálogos de la caja por turno: abrir, cerrar (a ciegas) y ver el resumen. Los usan Vender y la sección Caja."""
 
 import json
-import math
-import re
 from typing import Callable
 
 import flet as ft
 
 from controllers import cajaController
-from models import cajaModel
+from models import bitacoraModel, cajaModel
 from ui.componentes import aviso, aviso_pdf, confirmar
 from utils import generarFactura
+from utils.montos import leer_monto
 
 
 def _mostrar(pagina, dialogo):
     pagina.overlay.append(dialogo)
     dialogo.open = True
     pagina.update()
-
-
-def leer_monto(texto) -> float | None:
-    """Monto en pesos: el punto o la coma separan miles ("100.000", "100,000" y "100000" son cien mil);
-    otro uso de la coma o el punto es decimal ("1,5"). None si no es un número."""
-    texto = str(texto or "").strip()
-    if re.fullmatch(r"\d{1,3}([.,]\d{3})+", texto):
-        texto = re.sub(r"[.,]", "", texto)
-    try:
-        n = float(texto.replace(",", "."))
-    except ValueError:
-        return None
-    return n if math.isfinite(n) else None
 
 
 def pedir_monto(pagina, titulo: str, etiqueta: str, callback: Callable[[float | bool], None], nota: str = ""):
@@ -96,6 +82,7 @@ def abrir_caja(contexto, al_abrir: Callable[[], None] | None = None):
             aviso(pagina, "No se pudo abrir la caja (¿base de datos sin conexión?).", "error")
             return
         else:
+            bitacoraModel.registrar(contexto.usuario.get("id_usuario"), "abrir_caja", f"Base ${base:,.0f}")
             aviso(pagina, "Caja abierta.", "exito")
         if al_abrir:
             al_abrir()
@@ -117,7 +104,8 @@ def resumen_cierre(pagina, lineas: list[str], diferencia: float | None):
                       color=ft.Colors.RED if l.startswith("Diferencia") and diferencia else None,
                       weight=ft.FontWeight.BOLD if l.startswith("Diferencia") else None) for l in lineas]
     dialogo = ft.AlertDialog(modal=True, title=ft.Text("Caja cerrada", weight="bold"),
-                             content=ft.Column(textos, spacing=0, tight=True, scroll=ft.ScrollMode.AUTO, width=420),
+                             content=ft.Column(textos, spacing=0, tight=True, scroll=ft.ScrollMode.AUTO, width=320,
+                                               height=min(520, 21 * len(textos))),
                              actions=[ft.Button("Cerrar [Enter]", on_click=cerrar)])
     dialogo.al_teclado = teclado
     _mostrar(pagina, dialogo)

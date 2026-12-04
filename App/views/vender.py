@@ -244,6 +244,7 @@ def vender(contexto: Contexto) -> Seccion:
         def agregar(marca=None):
             ventas_controller.agregar_producto_a_venta(productos, producto).update(marca or {})
             pintar()
+            pagina.run_task(enfocar_buscador)  # también después de pedir la autorización
 
         total = float(producto.get("cantidad", 1)) + otras
         if (espera.actual.get("cotizando")
