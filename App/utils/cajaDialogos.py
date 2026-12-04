@@ -37,7 +37,7 @@ def pedir_monto(pagina, titulo: str, etiqueta: str, callback: Callable[[float | 
             return
         n = valor()
         if n is None:
-            campo.error_text = "Escribe un número, 0 o más"
+            campo.error = "Escribe un número, 0 o más"
             pagina.update()
             return
         cerrar()

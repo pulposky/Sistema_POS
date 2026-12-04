@@ -43,7 +43,7 @@ def revisar(control, vistos):
         validate(control)
         for campo in dataclasses.fields(control):
             if campo.name not in ("parent", "page"):
-                revisar(getattr(control, "_" + campo.name, None) or control.__dict__.get(campo.name), vistos)
+                revisar(getattr(control, campo.name, None), vistos)
 
 
 shell = Shell(PaginaFalsa())

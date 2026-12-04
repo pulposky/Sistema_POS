@@ -336,11 +336,11 @@ def buscar_proveedor_view(pagina: ft.Page, mostrar_proveedor_seleccionado):
             cancelar()
             return
         if fase == "resultados":
-            if e.key == "ArrowDown":
+            if e.key == "Arrow Down":
                 mover_foco_proveedor(
                     index_seleccionado + 1
                 )
-            elif e.key == "ArrowUp":
+            elif e.key == "Arrow Up":
                 mover_foco_proveedor(
                     index_seleccionado - 1
                 )

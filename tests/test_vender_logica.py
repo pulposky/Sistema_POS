@@ -299,4 +299,101 @@ anotadas.clear()
 l = dict(linea_actual(), descuento=8)
 vc.confirmar_factura({"metodo_pago": "Efectivo", "dinero_recibido": 0, "cambio": 0}, [l], None, cajero)
 assert [a for a in anotadas if a[0] == "descuento"] == []
+
+# ---------------- Diálogo de método de pago (el real) ----------------
+import asyncio
+import dataclasses
+from flet.utils.validation import validate
+from utils.metodoPago import METODOS, metodo_pago_view, pagos_sugeridos
+
+
+def controles(c, vistos):
+    """Todos los controles que cuelgan de c."""
+    if isinstance(c, (list, tuple)):
+        for x in c:
+            controles(x, vistos)
+    elif isinstance(c, ft.BaseControl) and id(c) not in vistos:
+        vistos[id(c)] = c
+        for campo in dataclasses.fields(c):
+            if campo.name not in ("parent", "page"):
+                controles(getattr(c, campo.name, None), vistos)
+    return list(vistos.values())
+
+
+class Pago:
+    """Diálogo abierto con lo que necesita la prueba."""
+    def __init__(self, total, **kw):
+        self.recibidos = []
+        # El diálogo ya está cerrado cuando llega el pago
+        self.dlg = metodo_pago_view(Pagina(), total, lambda p: self.recibidos.append((self.dlg.open, p)), **kw)
+        self.dlg.open = True
+        self.boton = self.dlg.actions[1]
+    def tecla(self, k, **mods):
+        asyncio.run(self.dlg.al_teclado(type("T", (), dict(key=k, **mods))()))
+    def escribir(self, etiqueta, valor):
+        campo = next(c for c in controles(self.dlg, {}) if isinstance(c, ft.TextField) and etiqueta in c.label)
+        campo.value = valor
+        if campo.on_change:
+            campo.on_change(None)
+    def textos(self):
+        return [c.value for c in controles(self.dlg, {}) if isinstance(c, ft.Text)]
+
+
+def test_cada_metodo_se_dibuja_y_se_entrega():
+    for i, (metodo, _, _) in enumerate(METODOS, 1):
+        p = Pago(50000)
+        p.tecla(f"F{i}")
+        vistos = controles(p.dlg, {})
+        assert len(vistos) > 40, len(vistos)
+        for c in vistos:
+            validate(c)
+        if metodo in ("Efectivo", "Mixto"):
+            assert p.boton.disabled and p.boton.content == "Falta dinero"
+            p.tecla("Enter"); assert p.dlg.open and not p.recibidos  # sin plata no se confirma
+            p.escribir("efectivo", "50.000")
+        assert not p.boton.disabled
+        p.escribir("Notas", " ref 9 ")
+        p.tecla("Enter"); p.boton.on_click(None)  # Enter sobre el botón: una sola vez
+        (abierto, pago), = p.recibidos
+        ef, tr = {"Efectivo": (50000, 0), "Mixto": (50000, 0), "Credito": (0, 0)}.get(metodo, (0, 50000))
+        esperado = dict(metodo_pago=metodo, dinero_recibido=ef + tr, efectivo=ef, transferencia=tr, cambio=0, notas="ref 9")
+        if metodo == "Credito":
+            esperado["id_autoriza"] = None
+        assert not abierto and pago == esperado, pago
+test_cada_metodo_se_dibuja_y_se_entrega()
+
+
+def test_montos_con_separador_de_miles():
+    p = Pago(87500)
+    p.tecla("F1"); p.escribir("efectivo", "100.000")  # cien mil, no cien
+    assert "Cambio" in p.textos() and "$12,500" in p.textos() and not p.boton.disabled
+    p.escribir("efectivo", "80.000"); assert "Falta" in p.textos() and "$7,500" in p.textos()
+    for malo in ("abc", "nan", "-90000"):
+        p.escribir("efectivo", malo); assert p.boton.disabled and p.boton.content == "Monto no válido"
+    p.tecla("F5"); p.escribir("transferencia", "50.000"); p.escribir("efectivo", "40.000")
+    p.tecla("Numpad Enter")
+    pago = p.recibidos[0][1]
+    assert (pago["transferencia"], pago["efectivo"], pago["cambio"]) == (50000, 40000, 2500)
+    # Lo escrito en Mixto no cuenta al volver a Efectivo
+    p = Pago(1000); p.tecla("F5"); p.escribir("transferencia", "1000"); p.tecla("F1"); assert p.boton.disabled
+    # Total con centavos: el botón Exacto alcanza y no da cambio negativo
+    p = Pago(23333.33); p.tecla("F1"); p.tecla("F7"); p.tecla("Enter")
+    assert p.recibidos[0][1]["efectivo"] == 23333 and p.recibidos[0][1]["cambio"] == 0
+    assert pagos_sugeridos(23500) == [25000, 30000, 40000, 50000, 100000]
+    assert pagos_sugeridos(187300) == [190000, 200000] and pagos_sugeridos(1200)[0] == 2000
+test_montos_con_separador_de_miles()
+
+
+def test_cancelar_y_credito_con_permiso():
+    p = Pago(1000); p.tecla("F4", alt=True); p.tecla("Escape"); p.tecla("Enter")
+    assert not p.dlg.open and not p.recibidos
+    p = Pago(1000); p.dlg.actions[0].on_focus(None); p.tecla("Enter")  # Enter con Cancelar enfocado
+    assert not p.dlg.open and not p.recibidos
+    pedidos = []
+    p = Pago(1000, exigir=lambda permiso, ok: pedidos.append((permiso, ok)))
+    p.tecla("F6"); p.tecla("Enter")
+    assert pedidos[0][0] == "credito" and not p.dlg.open and not p.recibidos
+    pedidos[0][1]({"id_usuario": 9}, None)
+    assert p.recibidos[0][1]["id_autoriza"] == 9
+test_cancelar_y_credito_con_permiso()
 print("OK")
