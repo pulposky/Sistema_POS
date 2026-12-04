@@ -148,7 +148,7 @@ def facturas(contexto: Contexto) -> Seccion:
                                             on_click=lambda _: abrir_calendario(campo, titulo))],
                       spacing=0, tight=True, vertical_alignment=ft.CrossAxisAlignment.CENTER)
 
-    tipo_filtro.on_change = lambda _: cargar()
+    tipo_filtro.on_select = lambda _: cargar()
     lista = ft.Container(expand=True, padding=20, content=ft.Column([
         ft.Row([ft.Text("Consulta de documentos", size=17, weight="bold"), contador],
                alignment=ft.MainAxisAlignment.SPACE_BETWEEN),

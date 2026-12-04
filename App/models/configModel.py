@@ -9,6 +9,11 @@ DEFECTOS = {
     "telefono": "",
     "logo": "assets/logo_generico.png",
     "dias_vigencia_cotizacion": "15",
+    # Diseño del ticket (Admin > Impresión)
+    "ticket_mensaje": "Gracias por su compra",
+    "ticket_pie": "",
+    "ticket_logo": "0",
+    "ticket_cortar": "0",
 }
 
 _cache = None

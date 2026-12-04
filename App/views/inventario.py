@@ -1,22 +1,17 @@
 """
-Vista de informe de inventario del sistema POS.
+Inventario: todos los productos con su stock actual y sus movimientos, por páginas.
 
-Muestra una tabla con el stock calculado de cada producto sumando entradas,
-compras, ventas y remisiones. Permite recargar los datos y exportar a Excel.
-La barra superior (usuario, hora, navegación) la pone la carcasa (ui/shell.py).
-
-Atajos de teclado (sin modificadores):
-    F5 -> Recarga la lista de productos.
-    F2 -> Exporta el informe a Excel.
+Atajos (sin modificadores): F5 recarga, F2 exporta a Excel lo que se ve en la lista filtrada.
 """
 
 import flet as ft
 
 from models.inventarioModel import obtener_informe_inventario
 from utils.InformeExcel import crear_informe_inventario
-from ui.componentes import Paginador, aviso, boton_accion
+from utils.textoBusqueda import normalizar
+from ui.componentes import Paginador, aviso, boton_accion, panel, vacio
 from ui.shell import Seccion, Contexto
-from ui.tema import COLOR_BORRAR, COLOR_COBRAR
+from ui.tema import BORDE, COLOR_BORRAR, TINTA_SUAVE
 
 
 def formatear_cantidad(cantidad):
@@ -26,45 +21,67 @@ def formatear_cantidad(cantidad):
 
 
 def inventario(contexto: Contexto) -> Seccion:
-    """Informe de inventario: tabla de productos con su stock calculado."""
+    """Tabla de productos con búsqueda al escribir y filtro de agotados."""
     pagina = contexto.pagina
-    cantidad_productos = ft.Text("Productos en informe: 0", size=15, weight="bold")
+    productos = []  # todo el informe; los filtros no vuelven a consultar la base
+    cantidad_productos = ft.Text("", size=13, color=TINTA_SUAVE)
+    numericas = ("Stock", "Entradas", "Compras", "Ventas", "Remisiones")
     tabla_productos = ft.DataTable(
-        columns=[ft.DataColumn(ft.Text(c)) for c in (
-            "Codigo", "Producto", "Entradas", "Compras", "Ventas", "Remisiones", "Stock", "Unidad")],
-        rows=[],
-        border_radius=10,
+        columns=[ft.DataColumn(ft.Text(c), numeric=c in numericas) for c in (
+            "Código", "Producto", "Categoría", "Stock", "Entradas", "Compras", "Ventas", "Remisiones")],
+        rows=[], expand=True, column_spacing=24, horizontal_lines=ft.BorderSide(1, BORDE),
+        heading_text_style=ft.TextStyle(size=13, weight=ft.FontWeight.W_600, color=TINTA_SUAVE),
     )
+    sin_productos = vacio(ft.Icons.SEARCH_OFF, "No hay productos para mostrar", "Prueba con otra búsqueda.")
+    campo_buscar = ft.TextField(label="Buscar por nombre, código o categoría", prefix_icon=ft.Icons.SEARCH,
+                                width=380, dense=True, on_change=lambda e: filtrar())
+    solo_agotados = ft.Checkbox(label="Solo agotados", on_change=lambda e: filtrar())
 
     def hacer_fila(producto):
-        stock = float(producto.get("stock_final", 0))
+        stock = float(producto.get("stock_final") or 0)
+        texto_stock = f"{formatear_cantidad(stock)} {producto.get('unidad') or 'UND'}"
         return ft.DataRow(cells=[
-            ft.DataCell(ft.Text(str(producto.get("codigo", "-")))),
-            ft.DataCell(ft.Text(producto.get("nombre", "Sin nombre"))),
+            ft.DataCell(ft.Text(str(producto.get("codigo") or "-"))),
+            ft.DataCell(ft.Text(producto.get("nombre") or "Sin nombre", weight=ft.FontWeight.W_600)),
+            ft.DataCell(ft.Text(producto.get("categoria") or "-")),
+            ft.DataCell(ft.Text(texto_stock if stock > 0 else f"Agotado ({texto_stock})", weight=ft.FontWeight.BOLD,
+                                color=COLOR_BORRAR if stock <= 0 else None)),
             *[ft.DataCell(ft.Text(formatear_cantidad(producto.get(k, 0))))
               for k in ("entradas", "compras", "ventas", "remisiones")],
-            ft.DataCell(ft.Text(formatear_cantidad(stock), weight="bold",
-                                color=COLOR_BORRAR if stock <= 0 else COLOR_COBRAR)),
-            ft.DataCell(ft.Text(str(producto.get("unidad", "UND")))),
         ])
 
     paginas = Paginador(pagina, tabla_productos, hacer_fila)
 
+    def filtrados():
+        palabras = normalizar(campo_buscar.value or "").split()
+        return [p for p in productos
+                if (not solo_agotados.value or float(p.get("stock_final") or 0) <= 0)
+                and (not palabras or all(w in p["_texto"] for w in palabras))]
+
+    def filtrar():
+        lista = filtrados()
+        cantidad_productos.value = f"{len(lista):,} productos"
+        sin_productos.visible = not lista
+        paginas.mostrar(lista)
+        pagina.update()
+
     def cargar_productos():
-        """Consulta movimientos y pinta el stock final de cada producto."""
+        """Vuelve a leer la base y aplica los filtros de ahora."""
+        nonlocal productos
         try:
-            productos = obtener_informe_inventario()
-            cantidad_productos.value = f"Productos en informe: {len(productos)}"
-            paginas.mostrar(productos)
-            pagina.update()
+            productos = [dict(p, _texto=normalizar(f"{p.get('codigo') or ''} {p.get('nombre') or ''} "
+                                                   f"{p.get('categoria') or ''}"))
+                         for p in obtener_informe_inventario()]
+            filtrar()
         except Exception as e:
             cantidad_productos.value = "No se pudo cargar el inventario"
             aviso(pagina, f"No se pudo cargar el inventario: {e}", "error")
 
     def exportar_excel():
-        """Consulta datos recientes y guarda el informe como .xlsx."""
+        """Guarda como .xlsx la lista con los filtros de ahora, con datos recientes."""
         try:
-            ruta = crear_informe_inventario(obtener_informe_inventario())
+            cargar_productos()
+            ruta = crear_informe_inventario(filtrados())
             aviso(pagina, f"Excel generado en: {ruta}", "exito")
         except Exception as error:
             aviso(pagina, f"No se pudo generar el Excel: {error}", "error")
@@ -80,18 +97,13 @@ def inventario(contexto: Contexto) -> Seccion:
         accion()
         return True
 
-    contenido = ft.Container(expand=True, padding=20, content=ft.Column([
-        ft.Row([ft.Text("Informe de Inventario", size=17, weight="bold"), cantidad_productos],
-               alignment=ft.MainAxisAlignment.SPACE_BETWEEN),
-        ft.Row([boton_accion("Recargar", ft.Icons.REFRESH, lambda e: cargar_productos(), "F5"),
-                boton_accion("Exportar Excel", ft.Icons.DOWNLOAD, lambda e: exportar_excel(), "F2")],
-               wrap=True, spacing=10),
-        ft.Divider(),
-        # Scroll vertical y horizontal para informes grandes
-        ft.Column([ft.Row([tabla_productos], scroll=ft.ScrollMode.AUTO)],
-                  expand=True, scroll=ft.ScrollMode.AUTO),
-        paginas.barra,
-    ], expand=True, spacing=12))
+    contenido = ft.Column([
+        ft.Row([campo_buscar, solo_agotados, ft.Container(expand=True),
+                boton_accion("Recargar", ft.Icons.REFRESH, lambda e: cargar_productos(), "F5"),
+                boton_accion("Exportar Excel", ft.Icons.DOWNLOAD, lambda e: exportar_excel(), "F2")], spacing=12),
+        ft.Row([cantidad_productos, paginas.barra], alignment=ft.MainAxisAlignment.SPACE_BETWEEN),
+        panel(ft.Column([ft.Row([tabla_productos]), sin_productos], scroll=ft.ScrollMode.AUTO), expand=True, padding=0),
+    ], expand=True, spacing=12)
 
     # El stock se recarga cada vez que se entra a la sección (ya montada)
     return Seccion(contenido=contenido, al_teclado=teclado, al_mostrar=cargar_productos)

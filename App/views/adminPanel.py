@@ -25,6 +25,7 @@ from utils import exportarBitacora
 from utils.marca import logo_ui, ruta_logo_guardado, titulo_ventana
 from utils.notificaciones import mostrar_notificacion
 from utils.permisos import CATALOGO
+from views.adminImpresion import Impresion
 from views.adminInicio import plata, tablero
 
 ROLES = ["Admin", "Administrador", "Facturador"]
@@ -37,6 +38,7 @@ SECCIONES = {
     "usuarios": ("Usuarios", ft.Icons.PEOPLE_OUTLINE),
     "productos": ("Productos", ft.Icons.INVENTORY_2_OUTLINED),
     "negocio": ("Negocio", ft.Icons.STOREFRONT_OUTLINED),
+    "impresion": ("Impresión", ft.Icons.PRINT_OUTLINED),
     "permisos": ("Permisos", ft.Icons.LOCK_OUTLINE),
     "bitacora": ("Bitácora", ft.Icons.HISTORY),
     "respaldo": ("Respaldo", ft.Icons.SAVE_ALT),
@@ -430,6 +432,15 @@ def admin_panel_view(contexto: Contexto) -> Seccion:
         ], spacing=24, vertical_alignment=ft.CrossAxisAlignment.START)),
         scroll=ft.ScrollMode.AUTO)
 
+    # ================== IMPRESIÓN ==================
+
+    impresion = Impresion(pagina, mostrar_notificacion)
+    vista_impresion = _seccion(
+        "Impresión", "Elige la impresora y cómo sale el ticket.",
+        [ft.OutlinedButton("Imprimir prueba", icon=ft.Icons.PRINT_OUTLINED, height=40, on_click=impresion.probar),
+         _principal("Guardar", ft.Icons.CHECK, impresion.guardar)],
+        impresion.contenido)
+
     # ================== PERMISOS ==================
 
     facturadores = {}  # id (texto) -> usuario
@@ -613,10 +624,10 @@ def admin_panel_view(contexto: Contexto) -> Seccion:
     # ================== NAVEGACIÓN ==================
 
     vistas = {"inicio": vista_inicio, "usuarios": vista_usuarios, "productos": vista_productos,
-              "negocio": vista_negocio, "permisos": vista_permisos, "bitacora": vista_bitacora,
+              "negocio": vista_negocio, "impresion": vista_impresion, "permisos": vista_permisos, "bitacora": vista_bitacora,
               "respaldo": vista_respaldo}
     cargadores = {"inicio": cargar_inicio, "usuarios": cargar_usuarios, "productos": cargar_productos,
-                  "negocio": cargar_negocio, "permisos": cargar_facturadores, "bitacora": cargar_bitacora}
+                  "negocio": cargar_negocio, "impresion": impresion.cargar, "permisos": cargar_facturadores, "bitacora": cargar_bitacora}
     pestanas = {clave: ft.Container(ft.TextButton(texto, icon=icono, on_click=lambda e, c=clave: mostrar(c)))
                 for clave, (texto, icono) in SECCIONES.items()}
     cuerpo = ft.Container(expand=True)

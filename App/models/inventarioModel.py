@@ -1,16 +1,4 @@
-"""
-Módulo de informes de inventario del sistema POS.
-Este archivo genera un informe consolidado del inventario calculando
-el stock final de cada producto a partir de sus movimientos (entradas,
-compras, ventas y remisiones), en lugar de depender del campo
-almacenado 'producto.stock'.
-
-La fórmula de stock es:
-  stock_final = entradas + compras - ventas - remisiones
-
-Solo se incluyen productos que tengan al menos una entrada activa,
-ya que un producto sin entradas no tiene historial de inventario.
-"""
+"""Informe de inventario: todos los productos, sus movimientos y su stock actual."""
 
 # Importa la función de conexión a la base de datos MySQL
 from database.bd import conectar
@@ -19,35 +7,8 @@ from database.bd import conectar
 
 
 def obtener_informe_inventario():
-    """Retorna un diccionario por producto con sus entradas y salidas.
-
-    El stock se calcula en SQL para que el informe no dependa del valor
-    almacenado en ``producto.stock``.
-
-    Esta función ejecuta una consulta SQL compleja que:
-    1. Parte de todos los productos (tabla 'producto')
-    2. Hace LEFT JOIN con subconsultas que suman las cantidades de:
-       - Entradas de inventario (solo entradas con estado 'ACTIVA')
-       - Compras (solo compras con estado 'ACTIVA')
-       - Ventas (solo ventas con estado 'ACTIVA')
-       - Remisiones (solo remisiones con estado 'ACTIVA')
-    3. Calcula el stock final con la fórmula: entradas + compras - ventas - remisiones
-    4. Filtra solo productos con al menos una entrada activa
-    5. Ordena por código de producto
-
-    Retorna:
-        list[dict]: Lista de diccionarios, uno por producto, con los campos:
-            - id_producto: ID único del producto
-            - codigo: Código del producto (ej: LAC001, FRU002)
-            - nombre: Nombre descriptivo del producto
-            - unidad: Unidad de medida (kg, litro, unidad, etc.)
-            - entradas: Cantidad total recibida por entradas de inventario
-            - compras: Cantidad total recibida por compras a proveedores
-            - ventas: Cantidad total despachada por ventas
-            - remisiones: Cantidad total despachada por remisiones
-            - stock_final: Stock calculado (entradas + compras - ventas - remisiones)
-        Retorna lista vacía si la conexión a la base de datos falla.
-    """
+    """Todos los productos con sus movimientos (entradas, compras, ventas y remisiones activas)
+    y su stock actual, que es el mismo que usa Vender. Lista vacía si no hay conexión."""
 
     # Conecta a la base de datos
     conexion = conectar()
@@ -72,13 +33,12 @@ def obtener_informe_inventario():
                 p.codigo,
                 p.nombre,
                 p.unidad,
+                p.categoria,
                 COALESCE(e.entradas, 0) AS entradas,
                 COALESCE(c.compras, 0) AS compras,
                 COALESCE(v.ventas, 0) AS ventas,
                 COALESCE(r.remisiones, 0) AS remisiones,
-                COALESCE(e.entradas, 0) + COALESCE(c.compras, 0)
-                    - COALESCE(v.ventas, 0) - COALESCE(r.remisiones, 0)
-                    AS stock_final
+                p.stock AS stock_final
             FROM producto p
             LEFT JOIN (
                 SELECT de.id_producto, SUM(de.cantidad) AS entradas
@@ -108,8 +68,6 @@ def obtener_informe_inventario():
                 WHERE r.estado = 'ACTIVA'
                 GROUP BY dr.id_producto
             ) r ON r.id_producto = p.id_producto
-            -- Solo se incluyen productos que tengan por lo menos una entrada activa.
-            WHERE COALESCE(e.entradas, 0) > 0
             -- Ordenar por código agrupa prefijos como LAC, FRU, ABN, etc.
             ORDER BY p.codigo ASC
         """

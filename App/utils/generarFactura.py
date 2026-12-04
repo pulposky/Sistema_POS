@@ -7,6 +7,7 @@ from xml.sax.saxutils import escape
 
 import win32print
 
+from utils import impresora
 from utils.marca import datos_negocio
 from reportlab.lib import colors
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
@@ -236,7 +237,7 @@ def _envolver(texto, ancho=COLUMNAS_TERMICA):
     return textwrap.wrap(str(texto), width=ancho) or [""]
 
 
-def _campo_ticket(etiqueta, valor):
+def _campo_ticket(etiqueta, valor, ancho=COLUMNAS_TERMICA):
     """
     Formatea un campo con etiqueta y valor para el ticket.
     Ejemplo: "Cliente: Juan Pérez", envuelto si es muy largo.
@@ -248,10 +249,10 @@ def _campo_ticket(etiqueta, valor):
     Retorna:
         list[str]: Líneas formateadas del campo.
     """
-    return _envolver(f"{etiqueta}: {valor}")
+    return _envolver(f"{etiqueta}: {valor}", ancho)
 
 
-def _dinero_ticket(etiqueta, valor):
+def _dinero_ticket(etiqueta, valor, ancho=COLUMNAS_TERMICA):
     """
     Formatea una línea de dinero con la etiqueta a la izquierda y el
     monto alineado a la derecha. Esto crea el alineado típico de tickets.
@@ -265,18 +266,24 @@ def _dinero_ticket(etiqueta, valor):
     """
     etiqueta = str(etiqueta)
     monto = _moneda(valor)
-    espacio = COLUMNAS_TERMICA - len(etiqueta) - len(monto)
+    espacio = ancho - len(etiqueta) - len(monto)
 
     # Si la etiqueta + monto no caben en una línea, las pongo en líneas separadas
     if espacio < 1:
-        return [etiqueta[:COLUMNAS_TERMICA], monto.rjust(COLUMNAS_TERMICA)]
+        return [etiqueta[:ancho], monto.rjust(ancho)]
 
     return [f"{etiqueta}{' ' * espacio}{monto}"]
 
 
-def _centrar_ticket(texto):
+def _centrar_ticket(texto, ancho=COLUMNAS_TERMICA):
     """Centra un texto dentro del ancho del ticket."""
-    return str(texto).center(COLUMNAS_TERMICA)
+    return str(texto).center(ancho)
+
+
+def _pie_ticket(diseno, es_venta):
+    """Párrafos del final del ticket: el mensaje y las líneas que escribió el administrador."""
+    mensaje = diseno["mensaje"] if es_venta else "Documento de remisión"
+    return [t for t in (mensaje, *str(diseno["pie"] or "").splitlines()) if t.strip()]
 
 
 def _crear_texto_ticket(
@@ -300,6 +307,7 @@ def _crear_texto_ticket(
     notas=None,
     envio=0,
     descuento=0,
+    diseno=None,
 ):
     """
     Construye el texto completo del ticket térmico línea por línea.
@@ -327,42 +335,62 @@ def _crear_texto_ticket(
         transferencia (float, optional): Monto pagado por transferencia.
         es_copia (bool): Si es True, agrega el sello "COPIA" al ticket.
         notas (str, optional): Notas de la venta, ya como texto plano.
+        diseno (dict, optional): Diseño del ticket; por defecto, el guardado (utils/impresora.py).
 
     Retorna:
         str: Texto completo del ticket con saltos de línea \r\n.
     """
+    diseno = diseno or impresora.diseno()
+    ancho = impresora.columnas(diseno["papel"])
+    linea = "-" * ancho
+
+    def envolver(texto):
+        return _envolver(texto, ancho)
+
+    def campo(etiqueta, valor):
+        return _campo_ticket(etiqueta, valor, ancho)
+
+    def dinero(etiqueta, valor):
+        return _dinero_ticket(etiqueta, valor, ancho)
+
+    def centrar(texto):
+        return _centrar_ticket(texto, ancho)
+
     negocio = datos_negocio()
     lineas = [
-        _centrar_ticket(titulo_documento),
+        centrar(titulo_documento),
     ]
     if es_copia:
-        lineas.append(_centrar_ticket("COPIA"))
-    for dato in (negocio["nombre"], negocio["nit"] and f"NIT {negocio['nit']}", negocio["direccion"], negocio["telefono"]):
+        lineas.append(centrar("COPIA"))
+    for dato in (negocio["nombre"], diseno["nit"] and negocio["nit"] and f"NIT {negocio['nit']}",
+                 diseno["direccion"] and negocio["direccion"], diseno["telefono"] and negocio["telefono"]):
         if dato:
-            lineas.extend(_centrar_ticket(l) for l in _envolver(dato))
-    lineas.append(LINEA_TERMICA)
+            lineas.extend(centrar(l) for l in envolver(dato))
+    lineas.append(linea)
 
     # --- Encabezado: datos del documento ---
-    lineas.extend(_campo_ticket(etiqueta_documento, f"{id_factura:04d}"))
-    lineas.extend(_campo_ticket("Fecha", fecha_actual))
-    lineas.extend(_campo_ticket("Cliente", nombre_cliente))
-    lineas.extend(_campo_ticket("Documento", doc_cliente))
-    lineas.extend(_campo_ticket("Atendido por", nombre_usuario))
+    lineas.extend(campo(etiqueta_documento, f"{id_factura:04d}"))
+    lineas.extend(campo("Fecha", fecha_actual))
+    if diseno["cliente"]:
+        lineas.extend(campo("Cliente", nombre_cliente))
+        lineas.extend(campo("Documento", doc_cliente))
+    if diseno["cajero"]:
+        lineas.extend(campo("Atendido por", nombre_usuario))
 
     # --- Método de pago ---
     if mostrar_precios:
-        lineas.extend(_campo_ticket("Pago", metodo_pago_txt))
+        lineas.extend(campo("Pago", metodo_pago_txt))
     elif metodo_pago_txt != "-":
         # En remisiones se muestra "Motivo" en vez de "Pago"
-        lineas.extend(_campo_ticket("Motivo", metodo_pago_txt))
+        lineas.extend(campo("Motivo", metodo_pago_txt))
 
     # Si es pago mixto, muestro el desglose de efectivo y transferencia
     if mostrar_precios and es_mixto:
-        lineas.extend(_dinero_ticket("Efectivo:", efectivo or 0))
-        lineas.extend(_dinero_ticket("Transferencia:", transferencia or 0))
+        lineas.extend(dinero("Efectivo:", efectivo or 0))
+        lineas.extend(dinero("Transferencia:", transferencia or 0))
 
     # --- Lista de productos ---
-    lineas.extend([LINEA_TERMICA, "PRODUCTOS"])
+    lineas.extend([linea, "PRODUCTOS"])
 
     for p in productos:
         nombre = str(p.get("nombre", "-"))
@@ -373,94 +401,60 @@ def _crear_texto_ticket(
 
         lineas.append("")
         # Nombre del producto con su código
-        lineas.extend(_envolver(f"{nombre} Cod: {p.get('id', '-')}") )
+        lineas.extend(envolver(f"{nombre} Cod: {p.get('id', '-')}" if diseno["codigo"] else nombre))
 
         if mostrar_precios:
             # Línea con cantidad x precio = subtotal
             cantidad_linea = f"{_cantidad_texto(cantidad)} {unidad} x {_moneda(precio)} = {_moneda(subtotal)}"
-            lineas.extend(_envolver(cantidad_linea))
+            lineas.extend(envolver(cantidad_linea))
         else:
             # En remisiones solo muestro la cantidad
-            lineas.extend(_campo_ticket("Cantidad", f"{_cantidad_texto(cantidad)} {unidad}"))
+            lineas.extend(campo("Cantidad", f"{_cantidad_texto(cantidad)} {unidad}"))
 
     # --- Notas ---
     if notas:
-        lineas.extend([LINEA_TERMICA, "NOTAS"])
-        for linea in str(notas).strip().splitlines():
-            lineas.extend(_envolver(linea))
+        lineas.extend([linea, "NOTAS"])
+        for parrafo in str(notas).strip().splitlines():
+            lineas.extend(envolver(parrafo))
 
     # --- Totales (solo en ventas) ---
     if mostrar_precios:
         subtotal_calc = sum(p.get("subtotal", 0) for p in productos)
-        lineas.extend([LINEA_TERMICA])
-        lineas.extend(_dinero_ticket("Subtotal:", subtotal_calc))
-        lineas.extend(_dinero_ticket("Descuento:", descuento))
+        lineas.extend([linea])
+        lineas.extend(dinero("Subtotal:", subtotal_calc))
+        lineas.extend(dinero("Descuento:", descuento))
         if envio > 0:
-            lineas.extend(_dinero_ticket("Envío:", envio))
-        lineas.extend(_dinero_ticket("TOTAL:", total))
+            lineas.extend(dinero("Envío:", envio))
+        lineas.extend(dinero("TOTAL:", total))
 
         # Desglose de pago mixto en la sección de totales
         if es_mixto:
-            lineas.extend(_dinero_ticket("Efectivo:", efectivo or 0))
-            lineas.extend(_dinero_ticket("Transferencia:", transferencia or 0))
+            lineas.extend(dinero("Efectivo:", efectivo or 0))
+            lineas.extend(dinero("Transferencia:", transferencia or 0))
 
-        lineas.extend(_dinero_ticket("Recibido:", dinero_recibido))
-        lineas.extend(_dinero_ticket("Cambio:", cambio))
+        lineas.extend(dinero("Recibido:", dinero_recibido))
+        lineas.extend(dinero("Cambio:", cambio))
 
-    # --- Pie de página con datos de la empresa ---
-    mensaje_final = "Gracias por su compra" if mostrar_precios else "Documento de remision"
-    lineas.extend([
-        LINEA_TERMICA,
-        _centrar_ticket(mensaje_final),
-        _centrar_ticket("Numero de atencion:"),
-        _centrar_ticket("3125290330"),
-        _centrar_ticket("HORARIO 8:00AM-3:30PM"),
-        "",
-        "",
-        "",
-    ])
+    # --- Pie de página (Admin > Impresión) ---
+    lineas.append(linea)
+    for parrafo in _pie_ticket(diseno, mostrar_precios):
+        lineas.extend(centrar(l) for l in envolver(parrafo))
+    lineas.extend(["", "", ""])
 
     return "\r\n".join(lineas)
 
 
-def imprimir_ticket_termico(texto_ticket, nombre_impresora=None):
+def imprimir_ticket_termico(texto_ticket, nombre_impresora=None, con_logo=True):
     """
-    Envía el texto del ticket como bytes RAW a una impresora térmica
-    usando la API de Windows (win32print).
-
-    Parámetros:
-        texto_ticket (str): Texto del ticket generado por _crear_texto_ticket().
-        nombre_impresora (str, optional): Nombre exacto de la impresora.
-            Si no se provee, se busca automáticamente una XPrinter.
-
-    Retorna:
-        bool: True si la impresión fue exitosa, False si hubo error.
+    Imprime el ticket en la impresora elegida en Admin > Impresión para este computador
+    (o en una XPrinter, si no se ha elegido). True si salió; nunca lanza.
     """
-    impresora = nombre_impresora or _buscar_impresora_xprinter()
-
-    # Codifico el texto a cp850 (código de páginas para impresoras térmicas)
-    # y agrego los bytes de inicialización ESC/POS: \x1b@ (init) \x1bt\x02 (codepage)
-    datos = b"\x1b@\x1bt\x02" + texto_ticket.encode("cp850", errors="replace")
-
     try:
-        manejador = win32print.OpenPrinter(impresora)
+        nombre = nombre_impresora or impresora.de_este_equipo()[0] or _buscar_impresora_xprinter()
+        return impresora.imprimir(texto_ticket, nombre, impresora.diseno(), con_logo)
     except Exception as err:
-        print(f"No se pudo abrir la impresora {impresora}: {err}")
+        print(f"No se pudo imprimir el ticket: {err}")
         return False
-
-    try:
-        win32print.StartDocPrinter(manejador, 1, ("Factura POS", None, "RAW"))
-        win32print.StartPagePrinter(manejador)
-        win32print.WritePrinter(manejador, datos)
-        win32print.EndPagePrinter(manejador)
-        win32print.EndDocPrinter(manejador)
-        return True
-    except Exception as err:
-        print(f"Error al imprimir ticket en {impresora}: {err}")
-        return False
-    finally:
-        # Siempre cierro el manejador de la impresora para liberar recursos
-        win32print.ClosePrinter(manejador)
 
 
 def imprimir_factura_datos(
@@ -832,10 +826,8 @@ def generar_factura_pdf(
         # ---------------- PIE DE PÁGINA ----------------
 
         elementos.append(Spacer(1, 4 * mm))
-        mensaje_final = "Gracias por su compra" if mostrar_precios else "Documento de remision"
-        elementos.append(Paragraph(mensaje_final, estilo_centro))
-        elementos.append(Paragraph("Numeró de atencion: 3125290330", estilo_centro) )
-        elementos.append(Paragraph("HORARIO DE ATENCION 8:00AM-3:30PM", estilo_centro))
+        for parrafo in _pie_ticket(impresora.diseno(), mostrar_precios):
+            elementos.append(Paragraph(escape(parrafo), estilo_centro))
 
         # Construyo el PDF
         doc.build(elementos)
@@ -879,9 +871,8 @@ def generar_factura_pdf(
 # ---------------- CIERRE DE CAJA ----------------
 
 
-def texto_cierre(resumen, usuario, turno):
-    """Líneas de 32 columnas del ticket de cierre de caja (las usan la impresora y el PDF)."""
-    ancho = COLUMNAS_TERMICA
+def texto_cierre(resumen, usuario, turno, ancho=COLUMNAS_TERMICA):
+    """Líneas del ticket de cierre de caja (las usan la impresora, el diálogo y el PDF)."""
 
     def plata(valor):
         valor = float(valor or 0)
@@ -919,7 +910,9 @@ def texto_cierre(resumen, usuario, turno):
 
 def imprimir_cierre(resumen, usuario, turno):
     """Imprime el cierre en la térmica. True si salió."""
-    return imprimir_ticket_termico("\r\n".join(texto_cierre(resumen, usuario, turno)) + "\r\n\r\n\r\n")
+    ancho = impresora.columnas(impresora.de_este_equipo()[1])
+    return imprimir_ticket_termico("\r\n".join(texto_cierre(resumen, usuario, turno, ancho)) + "\r\n\r\n\r\n",
+                                   con_logo=False)
 
 
 def generar_cierre_pdf(resumen, usuario, turno, abrir=False):
