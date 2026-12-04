@@ -300,6 +300,7 @@ def obtener_ventas_detalladas():
             SELECT
                 v.id_venta,
                 v.fecha,
+                v.estado,
                 v.id_cliente,
                 v.id_usuario,
                 v.notas,
@@ -321,7 +322,7 @@ def obtener_ventas_detalladas():
                 'tipo':            'VENTA DETALLADA',
                 'numero':          r['id_venta'],
                 'fecha':           r['fecha'],
-                'estado':    r['estado'],
+                'estado':          r['estado'],
                 'tercero':         clientes.get(r['id_cliente'], '-'),
                 'usuario':         usuarios.get(r['id_usuario'], '-'),
                 'producto':        r['producto'],
