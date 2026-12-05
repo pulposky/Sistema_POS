@@ -80,8 +80,8 @@ class Impresion:
             return ft.Column([ft.Text(texto, size=15, weight=ft.FontWeight.BOLD, color=TINTA),
                               ft.Text(ayuda, size=13, color=TINTA_SUAVE)], spacing=0)
 
-        def casillas(claves):
-            return ft.Row([ft.Container(self._casillas[c], width=230) for c in claves], wrap=True, spacing=8, run_spacing=0)
+        def casillas(claves, ancho=230):
+            return ft.Row([ft.Container(self._casillas[c], width=ancho) for c in claves], wrap=True, spacing=8, run_spacing=0)
 
         stretch = ft.CrossAxisAlignment.STRETCH
         self.contenido = ft.Row([
@@ -104,7 +104,7 @@ class Impresion:
                     titulo("Cómo se ve", "La letra pequeña deja más columnas por línea."),
                     ft.Row([*self._elegibles.values(), *[self._numeros[c] for c in ("espacio_prod", "lineas_fin")]],
                            wrap=True, spacing=12, run_spacing=12),
-                    casillas(["nombre_grande", "compacto"])], spacing=12, horizontal_alignment=stretch)),
+                    casillas(["nombre_grande", "compacto"], 300)], spacing=12, horizontal_alignment=stretch)),
                 panel(ft.Column([
                     titulo("Código QR", "Sale al final del ticket, antes de cortar. Útil para red social, WhatsApp o Nequi."),
                     casillas(["qr"]), self._texto_campos["qr_texto"]], spacing=12, horizontal_alignment=stretch)),

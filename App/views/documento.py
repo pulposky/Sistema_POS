@@ -74,8 +74,8 @@ def panel_resumen(*controles: ft.Control) -> ft.Container:
 
 
 def marco_lineas(tabla: ft.DataTable, sin_datos: ft.Control) -> ft.Container:
-    """Tabla de líneas a todo el ancho; si no cabe, se desplaza de lado en vez de cortarse."""
-    return panel(ft.Column([ft.Row([tabla], scroll=ft.ScrollMode.AUTO), sin_datos], scroll=ft.ScrollMode.AUTO),
+    """Tabla de líneas a todo el ancho (una fila con scroll lateral no deja estirarla; cabe desde 1280 px)."""
+    return panel(ft.Column([ft.Row([tabla]), sin_datos], scroll=ft.ScrollMode.AUTO),
                  expand=True, padding=0)
 
 
