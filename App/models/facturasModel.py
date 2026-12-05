@@ -107,9 +107,10 @@ def obtener_documentos(tipo="TODOS", numero="", tercero="", usuario="", desde=No
             if tipo not in ("TODOS", nombre):
                 continue
             donde, valores = _condiciones(id_doc, detalle, numero, tercero, usuario, desde, hasta, producto)
+            sin_tercero = {"VENTA": "Consumidor final", "REMISION": "Sin cliente"}.get(nombre, "-")
             cursor.execute(f"""
                 SELECT d.{id_doc} AS numero, d.fecha, d.estado, {f"d.{total}" if total else "0"} AS total,
-                       COALESCE(t.nombre, '-') AS tercero, COALESCE(u.nombre, '-') AS usuario,
+                       COALESCE(t.nombre, %s) AS tercero, COALESCE(u.nombre, '-') AS usuario,
                        {"d.notas" if nombre == "VENTA" else "''"} AS notas,
                        (SELECT GROUP_CONCAT(p.nombre SEPARATOR ', ') FROM {detalle} x
                         JOIN producto p ON p.id_producto = x.id_producto WHERE x.{id_doc} = d.{id_doc}) AS productos
@@ -117,7 +118,7 @@ def obtener_documentos(tipo="TODOS", numero="", tercero="", usuario="", desde=No
                 LEFT JOIN {terceros} t ON t.{id_tercero} = d.{id_tercero}
                 LEFT JOIN usuarios u ON u.id_usuario = d.id_usuario
                 {donde}
-                ORDER BY d.fecha DESC{tope}""", (*valores, *valor_tope))
+                ORDER BY d.fecha DESC{tope}""", (sin_tercero, *valores, *valor_tope))
             for fila in cursor.fetchall():
                 fila["tipo"] = nombre
                 fila["productos"] = fila["productos"] or "-"
@@ -159,7 +160,7 @@ def obtener_ventas_detalladas(numero="", tercero="", usuario="", desde=None, has
             donde += (" AND " if donde else " WHERE ") + "p.nombre LIKE %s"
             valores.append(_contiene(producto))
         cursor.execute(f"""
-            SELECT d.id_venta, d.fecha, d.estado, d.notas, COALESCE(t.nombre, '-') AS tercero,
+            SELECT d.id_venta, d.fecha, d.estado, d.notas, COALESCE(t.nombre, 'Consumidor final') AS tercero,
                    COALESCE(u.nombre, '-') AS usuario, p.nombre AS producto, dv.cantidad,
                    dv.precio_unitario, dv.subtotal
             FROM venta d

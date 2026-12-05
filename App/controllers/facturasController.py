@@ -120,7 +120,7 @@ def vista_documento(tipo, numero):
     return {
         "tipo": tipo, "numero": numero, "estado": cab.get("estado"),
         "web": tipo == "VENTA" and cab.get("id_apartado") is not None,
-        "fecha": cab.get("fecha"), "tercero": (datos.get("tercero") or {}).get("nombre", "-"),
+        "fecha": cab.get("fecha"), "tercero": (datos.get("tercero") or {}).get("nombre") or {"VENTA": "Consumidor final", "REMISION": "Sin cliente"}.get(tipo, "-"),
         "usuario": cab.get("nombre_usuario", "-"), "metodo_pago": cab.get("metodo_pago"),
         "notas": cab.get("notas") or "", "lineas": lineas, "suma": suma,
         "total": total, "envio": envio, "descuento": descuento,

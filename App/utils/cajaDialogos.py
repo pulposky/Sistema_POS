@@ -138,8 +138,9 @@ def exportar_cierre(pagina, resumen: dict, turno: dict) -> None:
     aviso(pagina, f"Excel guardado: {ruta.name}", "exito", accion=("Abrir", lambda: generarFactura._abrir_archivo(ruta)))
 
 
-def resumen_cierre(pagina, resumen: dict, turno: dict):
-    """Diálogo con el cierre ya hecho: la diferencia en grande (verde si cuadra, roja si falta, ámbar si sobra)."""
+def resumen_cierre(pagina, resumen: dict, turno: dict, al_cerrar: Callable[[], None] | None = None):
+    """Diálogo con el cierre ya hecho: la diferencia en grande (verde si cuadra, roja si falta, ámbar si sobra).
+    al_cerrar corre al cerrarlo (así "Abrir caja" no sale encima del resumen)."""
     diferencia = resumen.get("diferencia")
     if diferencia is None:
         color, estado, valor = TINTA_SUAVE, "Cerrada sin conteo", "—"
@@ -150,8 +151,15 @@ def resumen_cierre(pagina, resumen: dict, turno: dict):
             COLOR_BORRAR, "Falta efectivo", _plata(diferencia))
 
     def cerrar(e=None):
+        nonlocal al_cerrar
         dialogo.open = False
         pagina.update()
+        seguir, al_cerrar = al_cerrar, None  # una sola vez, aunque se cierre dos veces
+        if seguir:
+            try:
+                seguir()
+            except Exception as err:
+                print(f"Error tras cerrar el resumen de caja: {err}")
 
     async def teclado(e: ft.KeyboardEvent):
         if e.key in ("Escape", "Enter"):
@@ -200,16 +208,19 @@ def cerrar_caja(contexto, turno: dict, cajero: dict, al_terminar: Callable[[], N
             print(f"Error al cerrar la caja: {err}")
             aviso(pagina, "No se pudo cerrar la caja. El turno sigue abierto.", "error")
             return
+        def despues():
+            try:
+                if al_terminar:
+                    al_terminar()
+            except Exception as err:
+                print(f"Error tras cerrar la caja: {err}")
+
         try:
-            resumen_cierre(pagina, r, {**turno, "nombre": turno.get("nombre") or cajero.get("nombre")})
+            resumen_cierre(pagina, r, {**turno, "nombre": turno.get("nombre") or cajero.get("nombre")}, despues)
         except Exception as err:
             print(f"Error al mostrar el cierre: {err}")
+            despues()
         imprimir_cierre(pagina, r, cajero, turno)
-        try:
-            if al_terminar:
-                al_terminar()
-        except Exception as err:
-            print(f"Error tras cerrar la caja: {err}")
 
     if forzado_por:
         confirmar(pagina, f"¿Forzar el cierre del turno #{turno['id_turno']} sin conteo de efectivo?",

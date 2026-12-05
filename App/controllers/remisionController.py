@@ -211,7 +211,7 @@ def confirmar_remision(tipo_remision, productos, cliente, usuario, notas=""):
         tipo_remision (str): Tipo de remisión (una de las opciones de
             obtener_opciones_remision).
         productos (list[dict]): Productos de la remisión.
-        cliente (dict|None): Datos del cliente. Si es None, usa id=1 (genérico).
+        cliente (dict|None): Datos del cliente. Si es None, la remisión queda sin cliente.
         usuario (dict): Usuario logueado. Debe tener 'id_usuario'.
         notas (str): Observaciones adicionales sobre la remisión. Default vacío.
 
@@ -221,7 +221,7 @@ def confirmar_remision(tipo_remision, productos, cliente, usuario, notas=""):
     remision_datos = {
         "fecha": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         "tipo_remision": tipo_remision,
-        "id_cliente": cliente["id_cliente"] if cliente else 1,
+        "id_cliente": cliente["id_cliente"] if cliente else None,  # el cliente 1 es una persona real de la tienda
         "id_usuario": usuario.get("id_usuario", 1),
         "notas": notas,
     }

@@ -479,16 +479,16 @@ def facturas(contexto: Contexto) -> Seccion:
 
         def guardar(_=None):
             tercero_doc = elegido["tercero"]
-            if not tercero_doc:
-                aviso(pagina, "Seleccione un cliente o proveedor.", "error")
+            if not tercero_doc and tipo == "COMPRA":  # ventas y remisiones pueden ir sin cliente
+                aviso(pagina, "Seleccione un proveedor.", "error")
                 return
             if not productos:
                 aviso(pagina, "El documento necesita al menos una línea.", "error")
                 return
             try:
                 fecha_db = datetime.strptime(fecha.value.strip(), "%d/%m/%Y %H:%M").strftime("%Y-%m-%d %H:%M:%S")
-                id_tercero = tercero_doc.get("id_proveedor") if tipo == "COMPRA" else tercero_doc.get("id_cliente")
-                if not id_tercero:
+                id_tercero = (tercero_doc.get("id_proveedor") if tipo == "COMPRA" else tercero_doc.get("id_cliente"))                     if tercero_doc else None
+                if tercero_doc and not id_tercero:
                     raise ValueError("El tercero seleccionado no es válido.")
                 cabecera = {"fecha": fecha_db, "id_tercero": id_tercero, "notas": notas.value or ""}
                 if tipo == "VENTA":

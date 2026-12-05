@@ -144,7 +144,7 @@ assert bd.venta is None and not bd.confirmada
 bd = BD(pedido([linea(1, 'confirmado', 1, 1000)], id_cliente=555, metodo='efectivo'), cliente_existe=False)
 vm.conectar = lambda: bd
 vm.entregar_pedido(31, id_usuario=2, id_turno=4)
-assert bd.venta[4] == 1 and bd.venta[8] == 'Pedido web #31 - Ana Pérez' and bd.venta[2] == 'Efectivo'
+assert bd.venta[4] is None and bd.venta[8] == 'Pedido web #31 - Ana Pérez' and bd.venta[2] == 'Efectivo'
 
 # --- Revisión final ---
 # El pedido cambió en la tienda (una línea cancelada) mientras el cajero lo veía: se rechaza.

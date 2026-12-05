@@ -138,7 +138,7 @@ def entregar_pedido_web(id_pedido, usuario, lineas_vistas=None):
 
     # La venta ya está guardada: nada de aquí en adelante puede lanzar
     try:
-        if resultado["id_cliente"] != 1:
+        if resultado["id_cliente"] is not None:
             try:
                 cliente = obtener_cliente_por_id(resultado["id_cliente"]) or {}
             except Exception as err:
@@ -616,7 +616,7 @@ def confirmar_factura(pago, productos, cliente, usuario):
             - 'efectivo': float (opcional, para pagos mixtos)
             - 'transferencia': float (opcional, para pagos mixtos)
         productos (list[dict]): Lista de productos vendidos con subtotal calculado.
-        cliente (dict|None): Datos del cliente. Si es None, se usa id_cliente=1 (generico).
+        cliente (dict|None): Datos del cliente. Si es None, la venta queda sin cliente (consumidor final).
         usuario (dict): Datos del usuario logueado. Debe tener 'id_usuario'.
 
     Returns:
@@ -640,7 +640,7 @@ def confirmar_factura(pago, productos, cliente, usuario):
         "fecha": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         "total": total_valor,
         "metodo_pago": pago["metodo_pago"],
-        "id_cliente": cliente["id_cliente"] if cliente else 1,
+        "id_cliente": cliente["id_cliente"] if cliente else None,  # el cliente 1 es una persona real de la tienda
         "id_usuario": usuario.get("id_usuario", 1),
         "dinero_recibido": pago["dinero_recibido"],
         "cambio": pago["cambio"],

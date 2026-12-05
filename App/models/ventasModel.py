@@ -1164,15 +1164,15 @@ def entregar_pedido(id_pedido, id_usuario, lineas_vistas=None, id_turno=None):
 
         resumen = resumen_pedido(pedido)
 
-        # Cliente del pedido si existe en la tabla compartida; si no, el genérico
-        # con el nombre del pedido en la nota.
-        id_cliente = 1
+        # Cliente del pedido si existe en la tabla compartida; si no, sin cliente
+        # y con el nombre del pedido en la nota.
+        id_cliente = None
         if pedido.get('id_cliente'):
             cursor.execute("SELECT id_cliente FROM clientes WHERE id_cliente = %s", (pedido['id_cliente'],))
             if cursor.fetchone():
                 id_cliente = pedido['id_cliente']
         nota = f"Pedido web #{id_pedido}"
-        if id_cliente == 1 and pedido.get('nombre_cliente'):
+        if id_cliente is None and pedido.get('nombre_cliente'):
             nota = f"{nota} - {pedido['nombre_cliente']}"[:250]
 
         metodo = _METODO_PAGO_POS.get(str(pedido.get('metodo_pago') or '').lower(), 'Transferencia')
