@@ -595,7 +595,7 @@ def imprimir_factura_datos(
         descuento=descuento,
         marcas=True,
     )
-    return imprimir_ticket_termico(texto_ticket, nombre_impresora, abrir_cajon=_en_efectivo(metodo_pago_txt, es_mixto, efectivo))
+    return imprimir_ticket_termico(texto_ticket, nombre_impresora, abrir_cajon=not es_copia and _en_efectivo(metodo_pago_txt, es_mixto, efectivo))
 
 
 def generar_factura_pdf(

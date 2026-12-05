@@ -131,7 +131,7 @@ def resumen_cierre(pagina, resumen: dict, turno: dict):
     diferencia = resumen.get("diferencia")
     if diferencia is None:
         color, estado, valor = TINTA_SUAVE, "Cerrada sin conteo", "—"
-    elif not diferencia:
+    elif not round(float(diferencia), 2):
         color, estado, valor = COLOR_COBRAR, "La caja cuadra", "$0"
     else:
         color, estado, valor = (COLOR_PENDIENTE, "Sobra efectivo", _plata(diferencia, True)) if diferencia > 0 else (

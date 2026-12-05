@@ -171,7 +171,11 @@ class Negocio:
         except Exception as error:
             self._avisar_error("No se pudo guardar los datos del negocio.", error)
             return
-        self._pagina.title = titulo_ventana()
-        self.cargar()
+        try:  # ya quedó guardado: si la base falla al releer, solo se avisa
+            self._pagina.title = titulo_ventana()
+            self.cargar()
+        except Exception as error:
+            self._avisar_error("Se guardó, pero no se pudo volver a leer. Toca Recargar (F5).", error)
+            return
         cambio = (anterior or PALETA_MARCA[0][1]).upper() != self._color
         self._notificar(self._pagina, "Datos del negocio guardados." + (" El color se ve al reiniciar el POS." if cambio else ""))

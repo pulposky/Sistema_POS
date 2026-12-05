@@ -240,7 +240,7 @@ class Impresion:
 
         def imprimir():  # en otro hilo: una impresora virtual abre su ventana y congelaría el POS
             destino = nombre or _buscar_impresora_xprinter()
-            if impresora.imprimir(texto, destino, estilo, virtual=True):
+            if impresora.imprimir(texto, destino, dict(estilo, copias=1), virtual=True):
                 self._notificar(self._pagina, f"Prueba enviada a {destino}.")
             else:
                 self._notificar(self._pagina, f"No se pudo imprimir en {destino}. Revisa que esté encendida.", error=True)

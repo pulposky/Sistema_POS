@@ -26,7 +26,7 @@ def _diferencia(dif):
     """Texto y color de lo que faltó o sobró al contar (None: cierre forzado sin conteo)."""
     if dif is None:
         return "Sin conteo", TINTA_SUAVE
-    if not dif:
+    if not round(float(dif), 2):
         return "Cuadrada", COLOR_COBRAR
     valor = f"${abs(float(dif)):,.0f}".replace(",", ".")
     return (f"Sobran {valor}", "#8A5A00") if dif > 0 else (f"Faltan {valor}", COLOR_BORRAR)
