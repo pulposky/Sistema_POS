@@ -236,7 +236,7 @@ def confirmar_remision(tipo_remision, productos, cliente, usuario, notas=""):
     try:
         ruta_pdf = generar_factura_pdf(
             id_factura=id_remision,
-            cliente=cliente,
+            cliente=cliente or {"nombre": "Sin cliente"},
             usuario=usuario,
             productos=list(productos),
             total=0,
@@ -333,7 +333,7 @@ def imprimir_remision_consultada(id_remision, usuario):
 
     if imprimir_factura_datos(
         id_factura=id_remision,
-        cliente=datos["cliente"],
+        cliente=datos["cliente"] or {"nombre": "Sin cliente"},
         usuario={
             "nombre": remision["nombre_usuario"]
         },
