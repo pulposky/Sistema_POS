@@ -89,6 +89,14 @@ def devoluciones_en_turno(id_turno) -> list[dict]:
                       "FROM venta WHERE anulada_en_turno = %s AND id_turno != %s", (id_turno, id_turno))
 
 
+def ventas_para_informe(id_turno) -> list[dict]:
+    """Las ventas del turno con hora y cliente, para el Excel del cierre."""
+    return _consultar("SELECT v.id_venta, v.fecha, COALESCE(c.nombre, '-') AS cliente, v.metodo_pago, v.total, "
+                      "v.pago_efectivo, v.pago_transferencia, v.estado, v.id_apartado FROM venta v "
+                      "LEFT JOIN clientes c ON c.id_cliente = v.id_cliente WHERE v.id_turno = %s ORDER BY v.id_venta",
+                      (id_turno,))
+
+
 def turnos_abiertos() -> list[dict]:
     return _consultar("SELECT t.*, u.nombre FROM pos_turno_caja t LEFT JOIN usuarios u ON u.id_usuario = t.id_usuario "
                       "WHERE t.estado = 'ABIERTO'")

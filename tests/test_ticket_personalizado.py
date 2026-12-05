@@ -102,6 +102,19 @@ def test_datos_en_pdf():
     assert ruta and os.path.getsize(ruta) > 0
 
 
-for prueba in (test_colores_de_marca, test_combinaciones_alineadas, test_datos_y_opciones, test_bytes_nuevos, test_datos_en_pdf):
+def test_reimpresion_una_copia():
+    vistos = []
+    real_imprimir, real_diseno = impresora.imprimir, impresora.diseno
+    impresora.imprimir = lambda texto, nombre, estilo, con_logo, abrir_cajon=False: vistos.append(estilo["copias"]) or True
+    impresora.diseno = lambda: {**real_diseno(), "copias": 3}
+    try:
+        gf.imprimir_ticket_termico("x", "XP-58")
+        gf.imprimir_ticket_termico("x", "XP-58", una_copia=True)
+    finally:
+        impresora.imprimir, impresora.diseno = real_imprimir, real_diseno
+    assert vistos == [3, 1], vistos
+
+
+for prueba in (test_colores_de_marca, test_combinaciones_alineadas, test_datos_y_opciones, test_bytes_nuevos, test_datos_en_pdf, test_reimpresion_una_copia):
     prueba()
 print("OK")

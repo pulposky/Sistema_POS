@@ -110,9 +110,9 @@ inventario y los clientes se mantienen **sincronizados** entre el mostrador y la
 - **Login con contraseña cifrada (bcrypt)**; 5 claves malas seguidas bloquean al usuario 15 minutos.
 - **Permisos por usuario:** el administrador marca en Admin qué puede hacer cada facturador (vender sin stock, descuentos con tope, anular y editar, crédito, ver cierres...). Lo demás pide la clave de un administrador.
 - **Bitácora** de las acciones delicadas, con exportación a Excel (Admin).
-- **Caja por turno:** cada cajero abre y cierra su caja; el cierre es a ciegas (cuenta el efectivo y después ve la diferencia).
+- **Caja por turno:** cada cajero abre y cierra su caja; el cierre es a ciegas (cuenta el efectivo y después ve la diferencia). El cierre se **exporta a Excel** (resumen y cada venta del turno) al cerrar o después, desde la lista de turnos en Caja.
 - **Cotizaciones** con PDF (F12 en Vender), que luego se convierten en venta.
-- **Impresora y ticket** (Admin → Impresión): cada computador elige su impresora y su papel (58 mm, 80 mm u hoja normal); el diseño del ticket es el mismo en todas las cajas.
+- **Impresora y ticket** (Admin → Impresión): cada computador elige su impresora y su papel (58 mm, 80 mm u hoja normal); el diseño del ticket es el mismo en todas las cajas. Se puede cambiar el título, agregar líneas propias, elegir qué datos salen y en qué orden, el tamaño de letra y del logo, los separadores, un código QR, de 1 a 3 copias (solo al cobrar; las reimpresiones salen una vez), el corte del papel y la apertura del cajón en ventas en efectivo, con vista previa en vivo y un botón para volver al diseño original.
 - **Acceso asistido:** lo que un usuario no tiene permitido (Entradas, Admin, anular o editar facturas, crear
   productos...) solicita la **contraseña de un administrador** antes de continuar; 5 claves falladas bloquean
   la petición 5 minutos.
@@ -133,7 +133,8 @@ inventario y los clientes se mantienen **sincronizados** entre el mostrador y la
 - **💾 Respaldo de la base de datos:** genera un archivo `.sql` con
   `mysqldump` (busca automáticamente la versión compatible con tu MySQL:
   Laragon, XAMPP o la indicada en la variable `MYSQLDUMP_PATH`).
-- **🏪 Negocio, 🔐 Permisos y 🧾 Bitácora:** nombre, NIT, logo, permisos por facturador y el registro de acciones.
+- **🏪 Negocio:** nombre, eslogan, NIT, dirección, ciudad, teléfono, WhatsApp, correo, red social y logo; el color principal del sistema (8 opciones, se ve al reiniciar), el mensaje de bienvenida del login, el método de pago que sale primero al cobrar, los días de vigencia de las cotizaciones y desde cuántas unidades un producto cuenta como stock bajo. Tiene vista previa.
+- **🔐 Permisos y 🧾 Bitácora:** permisos por facturador y el registro de acciones.
 - Se sale con **"Salir"** del menú lateral, que vuelve al inicio de sesión.
 
 ---

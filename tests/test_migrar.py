@@ -41,9 +41,9 @@ class Conexion:
 
 def test_aplica_en_orden_y_salta_aplicadas():
     con = Conexion(hechas=['000_integracion_web.sql'])
-    assert migrar.aplicar(con) == ['001_apartado_venta.sql', '002_pos_seguridad_caja.sql']
+    assert migrar.aplicar(con) == ['001_apartado_venta.sql', '002_pos_seguridad_caja.sql', '003_indices_listas.sql']
     registros = [p[0] for s, p in con.sqls if p]
-    assert registros == ['001_apartado_venta.sql', '002_pos_seguridad_caja.sql']
+    assert registros == ['001_apartado_venta.sql', '002_pos_seguridad_caja.sql', '003_indices_listas.sql']
     # PREPARE/EXECUTE van como sentencias separadas y los ';' de comentarios no cortan
     assert any(s.startswith('PREPARE stmt') for s, _ in con.sqls)
     assert not any(s.startswith('--') for s, _ in con.sqls)
@@ -61,7 +61,7 @@ def test_falla_con_nombre():
 
 def test_consume_result_sets():
     # Si no se leen las filas de EXECUTE, la siguiente execute lanza (como mysql-connector)
-    assert len(migrar.aplicar(Conexion(hechas=['000_integracion_web.sql']))) == 2
+    assert len(migrar.aplicar(Conexion(hechas=['000_integracion_web.sql']))) == 3
 
 
 test_aplica_en_orden_y_salta_aplicadas()

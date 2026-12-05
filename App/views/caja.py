@@ -83,6 +83,15 @@ def caja(contexto: Contexto) -> Seccion:
             return
         cajaDialogos.imprimir_cierre(pagina, resumen, {"nombre": t.get("nombre")}, t)
 
+    def exportar(t):
+        try:
+            resumen = cajaDialogos.resumen_guardado(t)
+        except Exception as err:
+            print(f"Error al leer el resumen del turno {t['id_turno']}: {err}")
+            aviso(pagina, "Este turno no tiene un resumen guardado.", "error")
+            return
+        cajaDialogos.exportar_cierre(pagina, resumen, t)
+
     def forzar(t):
         cajaDialogos.cerrar_caja(contexto, t, {"id_usuario": t["id_usuario"], "nombre": t.get("nombre")},
                                  refrescar, forzado_por=usuario)
@@ -107,7 +116,8 @@ def caja(contexto: Contexto) -> Seccion:
         for t in turnos:
             acciones = []
             if t["estado"] == "CERRADO":
-                acciones.append(boton_icono(ft.Icons.PRINT, "Reimprimir cierre", lambda t=t: reimprimir(t)))
+                acciones += [boton_icono(ft.Icons.PRINT, "Reimprimir cierre", lambda t=t: reimprimir(t)),
+                             boton_icono(ft.Icons.TABLE_VIEW, "Exportar cierre a Excel", lambda t=t: exportar(t))]
             elif es_admin:
                 acciones.append(ft.TextButton("Forzar cierre", on_click=lambda e, t=t: forzar(t)))
             texto_dif, color_dif = _diferencia(t.get("diferencia"))

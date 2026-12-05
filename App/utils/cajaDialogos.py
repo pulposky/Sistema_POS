@@ -10,6 +10,7 @@ from models import bitacoraModel, cajaModel
 from ui.componentes import aviso, aviso_pdf, boton_principal, confirmar, dialogo as _dialogo
 from ui.tema import BORDE, COLOR_BORRAR, COLOR_COBRAR, COLOR_PENDIENTE, TINTA, TINTA_SUAVE
 from utils import generarFactura
+from utils.InformeExcel import crear_informe_cierre
 from utils.montos import leer_monto
 
 
@@ -98,7 +99,7 @@ def abrir_caja(contexto, al_abrir: Callable[[], None] | None = None):
 
 def _plata(valor, signo=False) -> str:
     valor = float(valor or 0)
-    return f"{'-' if valor < 0 else '+' if signo and valor > 0 else ''}${abs(valor):,.0f}"
+    return f"{'-' if valor < 0 else '+' if signo and valor > 0 else ''}${abs(valor):,.0f}".replace(",", ".")
 
 
 def _renglon(texto, valor, fuerte=False) -> ft.Row:
@@ -126,6 +127,17 @@ def detalle_cierre(resumen: dict) -> list[ft.Control]:
     return filas
 
 
+def exportar_cierre(pagina, resumen: dict, turno: dict) -> None:
+    """Guarda el cierre en Excel (resumen + ventas del turno) y ofrece abrirlo. Nunca lanza."""
+    try:
+        ruta = crear_informe_cierre(resumen, turno, cajaModel.ventas_para_informe(turno["id_turno"]))
+    except Exception as err:
+        print(f"Error al exportar el cierre: {err}")
+        aviso(pagina, f"No se pudo crear el Excel del cierre: {err}", "error")
+        return
+    aviso(pagina, f"Excel guardado: {ruta.name}", "exito", accion=("Abrir", lambda: generarFactura._abrir_archivo(ruta)))
+
+
 def resumen_cierre(pagina, resumen: dict, turno: dict):
     """Diálogo con el cierre ya hecho: la diferencia en grande (verde si cuadra, roja si falta, ámbar si sobra)."""
     diferencia = resumen.get("diferencia")
@@ -151,9 +163,12 @@ def resumen_cierre(pagina, resumen: dict, turno: dict):
                                 ft.Text(estado, size=15, weight=ft.FontWeight.W_600, color=color)],
                                spacing=0, horizontal_alignment=ft.CrossAxisAlignment.CENTER),
                      alignment=ft.Alignment.CENTER, padding=ft.Padding.symmetric(vertical=8)),
-        ft.Column(detalle_cierre(resumen), spacing=6, scroll=ft.ScrollMode.AUTO, height=330)], spacing=8)
+        ft.Column(detalle_cierre(resumen), spacing=6, scroll=ft.ScrollMode.AUTO, height=330)], spacing=8,
+        tight=True)  # sin tight el diálogo ocupa todo el alto
     dialogo = _dialogo(f"Caja cerrada · turno #{turno.get('id_turno', '-')}", cuerpo,
-                       [boton_principal("Cerrar (Enter)", ft.Icons.CHECK, cerrar)], ft.Icons.LOCK_OUTLINE, color, ancho=420)
+                       [ft.OutlinedButton("Exportar Excel", icon=ft.Icons.TABLE_VIEW,
+                                          on_click=lambda e: exportar_cierre(pagina, resumen, turno)),
+                        boton_principal("Cerrar (Enter)", ft.Icons.CHECK, cerrar)], ft.Icons.LOCK_OUTLINE, color, ancho=420)
     dialogo.al_teclado = teclado
     _mostrar(pagina, dialogo)
 
@@ -186,7 +201,7 @@ def cerrar_caja(contexto, turno: dict, cajero: dict, al_terminar: Callable[[], N
             aviso(pagina, "No se pudo cerrar la caja. El turno sigue abierto.", "error")
             return
         try:
-            resumen_cierre(pagina, r, turno)
+            resumen_cierre(pagina, r, {**turno, "nombre": turno.get("nombre") or cajero.get("nombre")})
         except Exception as err:
             print(f"Error al mostrar el cierre: {err}")
         imprimir_cierre(pagina, r, cajero, turno)

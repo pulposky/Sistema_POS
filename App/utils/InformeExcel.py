@@ -277,3 +277,80 @@ def crear_informe_inventario(productos):
 
     libro.save(ruta_informe)
     return ruta_informe
+
+
+def filas_cierre(resumen: dict) -> list[tuple[str, object]]:
+    """(concepto, valor) en el mismo orden que el cierre en pantalla; None en el valor = fila de título."""
+    web, anuladas, dev = resumen["web"], resumen["anuladas"], resumen["devoluciones"]
+    filas = [("Base en efectivo", resumen["base"]), ("Ventas por método", None)]
+    filas += [(f"{metodo} ({d['cantidad']})", d["total"]) for metodo, d in resumen["por_metodo"].items()]
+    if "Mixto" in resumen["por_metodo"]:
+        filas += [("   Mixto en efectivo", resumen["mixto_efectivo"]),
+                  ("   Mixto en transferencia", resumen["mixto_transferencia"])]
+    filas += [("Otros movimientos", None), (f"Pedidos web ({web['cantidad']})", web["total"]),
+              ("   Cobrado en efectivo", web["efectivo"]), (f"Anuladas ({anuladas['cantidad']})", anuladas["total"]),
+              (f"Devoluciones en efectivo ({dev['cantidad']})", dev["efectivo"]), ("Resultado", None),
+              ("Esperado en caja", resumen["esperado_efectivo"])]
+    contado, diferencia = resumen.get("contado"), resumen.get("diferencia")
+    filas += [("Contado", "Sin conteo" if contado is None else contado),
+              ("Diferencia", "Sin conteo" if diferencia is None else round(float(diferencia), 2))]
+    return filas
+
+
+def crear_informe_cierre(resumen: dict, turno: dict, ventas: list[dict], carpeta=None):
+    """Excel del cierre de caja: hoja «Cierre» con el resumen y hoja «Ventas» con cada venta del turno.
+    Devuelve la ruta. RuntimeError si falta openpyxl."""
+    try:
+        from openpyxl import Workbook
+        from openpyxl.styles import Alignment, Font, PatternFill
+    except ImportError as exc:
+        raise RuntimeError("Falta instalar openpyxl para crear el informe.") from exc
+
+    def fecha(f):
+        return f.strftime("%d/%m/%Y %I:%M %p") if hasattr(f, "strftime") else (f or "-")
+
+    azul, blanco, plata = PatternFill("solid", fgColor="1F4E78"), Font(bold=True, color="FFFFFF"), '"$"#,##0'
+    id_turno = turno.get("id_turno", "-")
+    libro = Workbook()
+    hoja = libro.active
+    hoja.title = "Cierre"
+    hoja.append([f"CIERRE DE CAJA · TURNO #{id_turno}"])
+    hoja.merge_cells("A1:B1")
+    hoja["A1"].font, hoja["A1"].fill = Font(bold=True, size=14, color="FFFFFF"), azul
+    hoja["A1"].alignment = Alignment(horizontal="center")
+    for dato in (("Cajero", turno.get("nombre") or "-"), ("Apertura", fecha(turno.get("apertura"))),
+                 ("Cierre", fecha(turno.get("cierre") or datetime.now())),
+                 ("Generado", datetime.now().strftime("%d/%m/%Y %I:%M %p")), ("", "")):
+        hoja.append(list(dato))
+    for concepto, valor in filas_cierre(resumen):
+        hoja.append([concepto, "" if valor is None else valor])
+        fila = hoja[hoja.max_row]
+        if valor is None:
+            fila[0].font = Font(bold=True, color="1F4E78")
+        elif isinstance(valor, (int, float)):
+            fila[1].number_format = plata
+        if concepto in ("Esperado en caja", "Contado", "Diferencia"):
+            fila[0].font = fila[1].font = Font(bold=True)
+    hoja.column_dimensions["A"].width, hoja.column_dimensions["B"].width = 34, 22
+
+    hoja = libro.create_sheet("Ventas")
+    encabezados = ["N.º", "Hora", "Cliente", "Método", "Total", "Efectivo", "Transferencia", "Estado", "Pedido web"]
+    hoja.append(encabezados)
+    for celda in hoja[1]:
+        celda.font, celda.fill, celda.alignment = blanco, azul, Alignment(horizontal="center")
+    for v in ventas:
+        hoja.append([v.get("id_venta"), fecha(v.get("fecha")), v.get("cliente") or "-", v.get("metodo_pago") or "-",
+                     float(v.get("total") or 0), float(v.get("pago_efectivo") or 0),
+                     float(v.get("pago_transferencia") or 0), v.get("estado") or "-",
+                     "Sí" if v.get("id_apartado") else ""])
+        for celda in hoja[hoja.max_row][4:7]:
+            celda.number_format = plata
+    hoja.auto_filter.ref = f"A1:I{max(hoja.max_row, 1)}"
+    hoja.freeze_panes = "A2"
+    for letra, ancho in zip("ABCDEFGHI", (8, 20, 28, 16, 14, 14, 15, 12, 11)):
+        hoja.column_dimensions[letra].width = ancho
+
+    carpeta = Path(carpeta) if carpeta else Path(__file__).resolve().parent.parent  # App/, como el de inventario
+    ruta = carpeta / f"cierre_caja_turno_{id_turno}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.xlsx"
+    libro.save(ruta)
+    return ruta

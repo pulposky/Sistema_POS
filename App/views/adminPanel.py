@@ -16,7 +16,7 @@ from database.bd import DB_HOST, DB_NAME, DB_PORT, DB_USER
 from models import bitacoraModel, configModel, permisosModel
 from models.adminModel import umbral_stock_bajo
 from models.ventasModel import listar_categorias
-from ui.componentes import Paginador, confirmar, etiqueta, panel, vacio
+from ui.componentes import Paginador, boton_icono, confirmar, etiqueta, panel, vacio
 from ui.shell import Contexto, Seccion
 from ui.tema import AZUL, AZUL_SUAVE, BORDE, COLOR_BORRAR, COLOR_COBRAR, RADIO, TINTA, TINTA_SUAVE
 from utils import exportarBitacora
@@ -617,7 +617,7 @@ def admin_panel_view(contexto: Contexto) -> Seccion:
 
     navegacion = ft.Container(
         ft.Row([*pestanas.values(), ft.Container(expand=True),
-                ft.TextButton("Recargar (F5)", icon=ft.Icons.REFRESH, on_click=lambda e: recargar())], spacing=4),
+                boton_icono(ft.Icons.REFRESH, "Recargar (F5)", recargar)], spacing=4),  # solo icono: a 1280 px no cabe el texto
         border=ft.Border.only(bottom=ft.BorderSide(1, BORDE)))
 
     return Seccion(contenido=ft.Column([navegacion, cuerpo], expand=True, spacing=16),

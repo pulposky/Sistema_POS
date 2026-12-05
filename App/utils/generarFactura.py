@@ -478,14 +478,17 @@ def _en_efectivo(metodo, es_mixto, efectivo) -> bool:
     return "efectivo" in str(metodo).lower() or (es_mixto and _a_numero(efectivo) > 0)
 
 
-def imprimir_ticket_termico(texto_ticket, nombre_impresora=None, con_logo=True, abrir_cajon=False):
+def imprimir_ticket_termico(texto_ticket, nombre_impresora=None, con_logo=True, abrir_cajon=False, una_copia=False):
     """
     Imprime el ticket en la impresora elegida en Admin > Impresión para este computador
     (o en una XPrinter, si no se ha elegido). True si salió; nunca lanza.
     """
     try:
         nombre = nombre_impresora or impresora.de_este_equipo()[0] or _buscar_impresora_xprinter()
-        return impresora.imprimir(texto_ticket, nombre, impresora.diseno(), con_logo, abrir_cajon=abrir_cajon)
+        estilo = impresora.diseno()
+        if una_copia:  # reimpresiones: las copias de Admin > Impresión son para la venta recién cobrada
+            estilo = dict(estilo, copias=1)
+        return impresora.imprimir(texto_ticket, nombre, estilo, con_logo, abrir_cajon=abrir_cajon)
     except Exception as err:
         print(f"No se pudo imprimir el ticket: {err}")
         return False
@@ -595,7 +598,8 @@ def imprimir_factura_datos(
         descuento=descuento,
         marcas=True,
     )
-    return imprimir_ticket_termico(texto_ticket, nombre_impresora, abrir_cajon=not es_copia and _en_efectivo(metodo_pago_txt, es_mixto, efectivo))
+    return imprimir_ticket_termico(texto_ticket, nombre_impresora, abrir_cajon=not es_copia and _en_efectivo(metodo_pago_txt, es_mixto, efectivo),
+                                   una_copia=es_copia)
 
 
 def generar_factura_pdf(

@@ -38,7 +38,7 @@ Regla de oro: **una pantalla casi nunca habla directo con la base**. Pasa por el
 | Compras | `comprar.py` | `comprasController` |
 | Remisiones | `remision.py` | `remisionController` |
 | Entradas (admin) | `entradas.py` | `entradasController` |
-| Admin (usuarios, permisos, bitácora, datos del negocio) | `adminPanel.py` | `adminController`, `permisosModel`, `bitacoraModel`, `configModel` |
+| Admin (usuarios, permisos, bitácora, negocio, impresión) | `adminPanel.py`, `adminNegocio.py`, `adminImpresion.py` | `adminController`, `permisosModel`, `bitacoraModel`, `configModel`, `utils/impresora.py` |
 
 **Documentos en espera** (`controllers/esperaController.py`): con F4 se aparta la venta, compra o remisión actual y se empieza una nueva. Viven en memoria: si cierras sesión con alguno abierto, el POS te avisa antes.
 
@@ -51,15 +51,20 @@ Son las partes que hay que tocar con más cuidado:
 3. **Una remisión.** `remisionesModel.guardar_remision`: descuenta stock sin revisar si alcanza, así que el stock puede quedar negativo (igual que antes).
 4. **Un pedido web.** `ventasController.entregar_pedido_web` → `ventasModel.entregar_pedido`. El pedido ya lo cobró la tienda y la tienda ya descontó el stock: el POS solo lo marca entregado y crea la venta con envío y cupón. **No vuelve a descontar stock.**
 5. **Anular.** `facturasController.anular_documento` pide el permiso `anular_editar` (o la clave de un admin) y un motivo de 5 letras o más. Al anular una **venta** se elige qué pasa con el stock: devolver todo, no devolver nada o elegir por producto. Compras y remisiones se marcan ANULADAS y **no devuelven el stock**. La plata de la venta anulada se resta de la caja **abierta de quien anula**; una venta vieja sin turno (anterior a la caja) no resta de ninguna caja. Las ventas de pedidos web no se pueden anular ni editar desde el POS.
-6. **Caja por turno.** `cajaController` + `cajaModel`. Cada cajero abre su turno con una base en efectivo. Al cerrar escribe el efectivo contado **a ciegas**: la diferencia se muestra después. Un turno de un día anterior obliga a cerrarlo antes de cobrar. Un admin puede forzar el cierre (sin conteo) y quien tiene `ver_cierres` ve todos los turnos. Un pedido web en efectivo suma al turno de quien lo entrega.
+6. **Caja por turno.** `cajaController` + `cajaModel`. Cada cajero abre su turno con una base en efectivo. Al cerrar escribe el efectivo contado **a ciegas**: la diferencia se muestra después. Un turno de un día anterior obliga a cerrarlo antes de cobrar. Un admin puede forzar el cierre (sin conteo) y quien tiene `ver_cierres` ve todos los turnos. Un pedido web en efectivo suma al turno de quien lo entrega. El cierre se exporta a Excel (`InformeExcel.crear_informe_cierre`, desde `cajaDialogos.exportar_cierre`): hoja Cierre con el resumen y hoja Ventas con cada venta del turno.
 
 ## Seguridad y permisos
 
 - **Permisos por usuario** (`utils/permisos.py`, tabla `pos_permisos`). El admin tiene todos. El facturador solo `vender` y los que el admin le marque en Admin: vender sin stock, editar productos, remisiones, anular y editar, descuentos (con tope en %), entradas y compras, ver cierres, crédito, reimprimir y pedidos web. Sin el permiso, la acción pide la clave de un admin (`contexto.exigir`).
 - **Bitácora** (`bitacoraModel`, tabla `pos_bitacora`): queda quién hizo qué (anular, descuentos, venta sin stock, crédito, reimprimir, clave de admin usada...). Se ve y se exporta a Excel en Admin.
 - **Bloqueo de login** (`loginModel`, tabla `pos_bloqueo_login`): 5 claves malas seguidas bloquean al usuario 15 minutos.
-- **Datos del negocio** (Admin, `configModel`, tabla `pos_config`): nombre, NIT, dirección, teléfono y logo salen en el ticket y los PDF (`utils/marca.py`). Sin logo se usa `assets/logo_generico.png`.
-- **Impresión** (Admin, `views/adminImpresion.py`, `utils/impresora.py`): la impresora y el papel se guardan por computador (`impresora_<EQUIPO>`, `papel_<EQUIPO>` en `pos_config`); el diseño del ticket (`ticket_*`) es común. El texto lo arma `generarFactura._crear_texto_ticket`.
+- **Datos del negocio** (Admin → Negocio, `views/adminNegocio.py`, `configModel`, tabla `pos_config`): nombre, eslogan, NIT, dirección, ciudad, teléfono, WhatsApp, correo, red social y logo salen en el ticket y los PDF (`utils/marca.py`). Sin logo se usa `assets/logo_generico.png`. También guarda el color principal (`color_marca`, se aplica al reiniciar), la bienvenida del login, el método de pago inicial, la vigencia de las cotizaciones y el umbral de stock bajo. `configModel` guarda en caché 60 s y no deja guardar si no pudo leer la base (`cargada()`).
+- **Impresión** (Admin, `views/adminImpresion.py`, `utils/impresora.py`): la impresora y el papel se guardan por computador (`impresora_<EQUIPO>`, `papel_<EQUIPO>` en `pos_config`); el diseño del ticket (`ticket_*`: título, líneas propias, qué sale, orden de bloques, letra, logo, separadores, QR, copias, corte y cajón) es común. El texto lo arma `generarFactura._crear_texto_ticket` y los bytes de la térmica `impresora.datos_termica`. Las copias solo aplican al cobrar; reimpresiones, prueba y cierre salen una vez.
+
+## Listas rápidas con muchos datos
+
+- **Facturas** filtra en la base (`facturasModel.obtener_documentos`): una consulta por tipo de documento, los productos con `GROUP_CONCAT` y como máximo los 1000 más recientes (`LIMITE`). Si llega al tope, la pantalla pide usar fechas o la búsqueda. Con 75.000 ventas carga en menos de medio segundo (antes, 23 s).
+- **Inventario** y **Admin → Productos** muestran 50 filas por página (`Paginador`).
 
 ## Búsqueda y cotizaciones
 
@@ -68,7 +73,7 @@ Son las partes que hay que tocar con más cuidado:
 
 ## Tablas del POS (`pos_*`)
 
-Las crea la migración `002_pos_seguridad_caja.sql`. Son solo del POS; el Marketplace no las usa.
+Las crea la migración `002_pos_seguridad_caja.sql`. Son solo del POS; el Marketplace no las usa. La `003_indices_listas.sql` agrega índices por fecha (venta, compras, remisión) y por turno (venta) para que Facturas y el cierre sigan rápidos con muchos datos.
 
 | Tabla | Guarda |
 |---|---|

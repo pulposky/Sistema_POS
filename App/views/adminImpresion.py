@@ -109,7 +109,7 @@ class Impresion:
                     titulo("Código QR", "Sale al final del ticket, antes de cortar. Útil para red social, WhatsApp o Nequi."),
                     casillas(["qr"]), self._texto_campos["qr_texto"]], spacing=12, horizontal_alignment=stretch)),
                 panel(ft.Column([
-                    titulo("Al imprimir", "Aplica a las ventas, no a la prueba ni al cierre de caja."),
+                    titulo("Al imprimir", "Aplica al cobrar una venta; las reimpresiones, la prueba y el cierre salen una vez."),
                     self._numeros["copias"], casillas(["cortar", "cajon"]),
                     ft.OutlinedButton("Volver al diseño original", icon=ft.Icons.RESTORE, on_click=self._restaurar)],
                     spacing=12, horizontal_alignment=ft.CrossAxisAlignment.START)),

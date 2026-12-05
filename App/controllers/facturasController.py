@@ -80,70 +80,18 @@ def filtrar_documentos(
     Returns:
         list[dict]: Lista de documentos que cumplen todos los filtros.
     """
-    # --- MODO DETALLADO ---
-    # Si el tipo es "VENTAS DETALLADAS", uso una fuente de datos diferente
-    # que retorna una fila por cada producto vendido
-    if tipo == "VENTAS DETALLADAS":
-        documentos = obtener_ventas_detalladas()
-    else:
-        documentos = obtener_documentos()
-
-    resultado = []
-    # Parseo las fechas de inicio y fin de los filtros
-    dt_inicio = None
-    dt_fin = None
-    if fecha_inicio:
+    def fecha(texto, fin=False):
         try:
-            dt_inicio = datetime.strptime(fecha_inicio, "%d/%m/%Y")
-        except ValueError:
-            pass
-    if fecha_fin:
-        try:
-            dt_fin = datetime.strptime(fecha_fin, "%d/%m/%Y")
-            # Extiendo la fecha fin a las 23:59:59 para incluir todo el día
-            dt_fin = dt_fin.replace(hour=23, minute=59, second=59)
-        except ValueError:
-            pass
+            dt = datetime.strptime(texto, "%d/%m/%Y")
+        except (TypeError, ValueError):
+            return None
+        return dt.replace(hour=23, minute=59, second=59) if fin else dt  # la fecha fin incluye todo el día
 
-    # Recorro cada documento y aplico los filtros secuencialmente
-    for doc in documentos:
-        # Filtro por número (coincidencia parcial)
-        if numero and numero not in str(doc["numero"]):
-            continue
-        # Filtro por tercero (case-insensitive)
-        if tercero and tercero.lower() not in str(doc.get("tercero", "")).lower():
-            continue
-        # Filtro por usuario (case-insensitive)
-        if usuario and usuario.lower() not in str(doc.get("usuario", "")).lower():
-            continue
-
-        # Solo aplicar filtro de tipo cuando NO es detallado
-        # En modo detallado todas las filas son ventas, no tiene sentido filtrar
-        if tipo not in ("TODOS", "VENTAS DETALLADAS"):
-            if doc["tipo"] != tipo:
-                continue
-
-        # Filtro por rango de fechas
-        if dt_inicio and doc["fecha"] < dt_inicio:
-            continue
-        if dt_fin and doc["fecha"] > dt_fin:
-            continue
-
-        # Filtro por producto
-        # En modo detallado busca en 'producto' (campo individual)
-        # En modo normal busca en 'productos' (campo concatenado de todos)
-        if producto:
-            campo_producto = (
-                doc.get("producto", "")
-                if tipo == "VENTAS DETALLADAS"
-                else doc.get("productos", "")
-            )
-            if producto.lower() not in str(campo_producto).lower():
-                continue
-
-        resultado.append(doc)
-
-    return resultado
+    filtros = dict(numero=numero, tercero=tercero, usuario=usuario, desde=fecha(fecha_inicio),
+                   hasta=fecha(fecha_fin, fin=True), producto=producto)
+    if tipo == "VENTAS DETALLADAS":  # una fila por producto vendido
+        return obtener_ventas_detalladas(**filtros)
+    return obtener_documentos(tipo=tipo, **filtros)
 
 
 def acciones_permitidas(doc):

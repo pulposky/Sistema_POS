@@ -16,6 +16,7 @@ import flet as ft
 
 from controllers import ventasController as ventas_controller
 from controllers.actualizarDocumentosController import actualizar_documento, cargar_documento
+from models.facturasModel import LIMITE
 from controllers.facturasController import (
     acciones_permitidas, anular_documento, filtrar_documentos, listar_documentos, productos_a_elegir,
     vista_documento,
@@ -127,6 +128,8 @@ def facturas(contexto: Contexto) -> Seccion:
         columnas, numericas = (_COLUMNAS_DETALLADO, _NUMERICAS_DETALLADO) if detallado else (_COLUMNAS_NORMAL, NUMERICAS_DOCUMENTO)
         tabla.columns = [ft.DataColumn(ft.Text(c), numeric=c in numericas) for c in columnas]
         contador.value = f"{len(documentos)} {'líneas' if detallado else 'documentos'}"
+        if len(documentos) >= LIMITE:
+            contador.value = f"Los {LIMITE} más recientes. Usa las fechas o la búsqueda para ver los anteriores."
         sin_documentos.visible = not documentos
         paginas.mostrar(documentos)
 
