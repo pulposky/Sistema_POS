@@ -379,10 +379,11 @@ def facturas(contexto: Contexto) -> Seccion:
             p["precio"] = 0 if tipo == "REMISION" else float(p.get("precio", 0) or 0)
             p["subtotal"] = float(p.get("cantidad", 0)) * p["precio"]
         elegido = {"tercero": datos.get("tercero")}
+        sin_tercero = "Consumidor final" if tipo == "VENTA" else "Sin cliente"  # compras siempre llevan proveedor
 
         fecha = ft.TextField(label="Fecha (DD/MM/AAAA HH:MM)", width=220, value=_texto_fecha(cab.get("fecha")))
         tercero = ft.TextField(label="Cliente / proveedor", width=260, read_only=True,
-                               value=(elegido["tercero"] or {}).get("nombre", ""))
+                               value=(elegido["tercero"] or {}).get("nombre") or ("" if tipo == "COMPRA" else sin_tercero))
         metodo_actual = cab.get("metodo_pago", "") or ""
         # Lista fija; un método viejo se conserva como opción para poder seguir editando la venta
         metodo_pago = ft.Dropdown(label="Método de pago", width=180, value=metodo_actual or None,
@@ -458,6 +459,11 @@ def facturas(contexto: Contexto) -> Seccion:
             tercero.value = seleccionado.get("nombre", "Sin nombre")
             pagina.update()
 
+        def quitar_tercero(_=None):
+            elegido["tercero"] = None
+            tercero.value = sin_tercero
+            pagina.update()
+
         def abrir_dialogo(dialogo):
             pagina.overlay.append(dialogo)
             dialogo.open = True
@@ -527,7 +533,9 @@ def facturas(contexto: Contexto) -> Seccion:
             ft.Column([
                 panel(ft.Column([
                     ft.Row([fecha, tercero, ft.OutlinedButton("Buscar cliente/proveedor", icon=ft.Icons.SEARCH,
-                                                              on_click=buscar_tercero)],
+                                                              on_click=buscar_tercero),
+                            ft.TextButton(sin_tercero, icon=ft.Icons.PERSON_OFF_OUTLINED, on_click=quitar_tercero,
+                                          visible=tipo != "COMPRA")],
                            wrap=True, spacing=12, vertical_alignment=ft.CrossAxisAlignment.CENTER),
                     ft.Row([metodo_pago, recibido, cambio, tipo_remision], wrap=True, spacing=12),
                     notas], spacing=12)),
