@@ -58,15 +58,25 @@ _FUENTES = {
 }
 
 
+def _contiene(texto):
+    """Patrón LIKE que busca el texto tal cual: % y _ escritos por el usuario no son comodines."""
+    return "%" + str(texto).replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+
+
+def _tope(limite):
+    """Cláusula LIMIT y su valor; sin límite (None) para exportar todo."""
+    return (" LIMIT %s", [limite]) if limite else ("", [])
+
+
 def _condiciones(id_doc, detalle, numero, tercero, usuario, desde, hasta, producto):
     """WHERE con los filtros que vienen llenos (el alias del documento es d)."""
     donde, valores = [], []
     if numero:
-        donde.append(f"CAST(d.{id_doc} AS CHAR) LIKE %s"); valores.append(f"%{numero}%")
+        donde.append(f"CAST(d.{id_doc} AS CHAR) LIKE %s"); valores.append(_contiene(numero))
     if tercero:
-        donde.append("t.nombre LIKE %s"); valores.append(f"%{tercero}%")
+        donde.append("t.nombre LIKE %s"); valores.append(_contiene(tercero))
     if usuario:
-        donde.append("u.nombre LIKE %s"); valores.append(f"%{usuario}%")
+        donde.append("u.nombre LIKE %s"); valores.append(_contiene(usuario))
     if desde:
         donde.append("d.fecha >= %s"); valores.append(desde)
     if hasta:
@@ -74,13 +84,14 @@ def _condiciones(id_doc, detalle, numero, tercero, usuario, desde, hasta, produc
     if producto:
         donde.append(f"EXISTS (SELECT 1 FROM {detalle} x JOIN producto px ON px.id_producto = x.id_producto "
                      f"WHERE x.{id_doc} = d.{id_doc} AND px.nombre LIKE %s)")
-        valores.append(f"%{producto}%")
+        valores.append(_contiene(producto))
     return (" WHERE " + " AND ".join(donde) if donde else ""), valores
 
 
 def obtener_documentos(tipo="TODOS", numero="", tercero="", usuario="", desde=None, hasta=None, producto="",
                        limite=LIMITE):
-    """Ventas, compras y remisiones que cumplen los filtros, las más recientes primero y como máximo `limite`.
+    """Ventas, compras y remisiones que cumplen los filtros, las más recientes primero y como máximo `limite`
+    (None: todas, para exportar).
     Filtra en la base (una consulta por tipo, sin una consulta por documento). Lista vacía si hay error."""
     documentos = []
     conexion = cursor = None
@@ -90,6 +101,8 @@ def obtener_documentos(tipo="TODOS", numero="", tercero="", usuario="", desde=No
             print("[ERROR] conectar() devolvió None")
             return documentos
         cursor = conexion.cursor(dictionary=True)
+        cursor.execute("SET SESSION group_concat_max_len = 65535")  # el tope de 1024 cortaba la lista de productos
+        tope, valor_tope = _tope(limite)
         for nombre, (tabla, id_doc, detalle, terceros, id_tercero, total) in _FUENTES.items():
             if tipo not in ("TODOS", nombre):
                 continue
@@ -104,14 +117,15 @@ def obtener_documentos(tipo="TODOS", numero="", tercero="", usuario="", desde=No
                 LEFT JOIN {terceros} t ON t.{id_tercero} = d.{id_tercero}
                 LEFT JOIN usuarios u ON u.id_usuario = d.id_usuario
                 {donde}
-                ORDER BY d.fecha DESC LIMIT %s""", (*valores, limite))
+                ORDER BY d.fecha DESC{tope}""", (*valores, *valor_tope))
             for fila in cursor.fetchall():
                 fila["tipo"] = nombre
                 fila["productos"] = fila["productos"] or "-"
                 fila["notas"] = _notas_legible(fila["notas"])
                 documentos.append(fila)
         documentos.sort(key=lambda x: x["fecha"], reverse=True)
-        del documentos[limite:]
+        if limite:
+            del documentos[limite:]
     except Exception as err:
         import traceback
         traceback.print_exc()
@@ -129,7 +143,8 @@ def obtener_documentos(tipo="TODOS", numero="", tercero="", usuario="", desde=No
 
 def obtener_ventas_detalladas(numero="", tercero="", usuario="", desde=None, hasta=None, producto="",
                               limite=LIMITE):
-    """Una fila por producto vendido (para informes y Excel), las más recientes primero y como máximo `limite`.
+    """Una fila por producto vendido (para informes y Excel), las más recientes primero y como máximo `limite`
+    (None: todas, para exportar).
     Lista vacía si hay error."""
     documentos = []
     conexion = cursor = None
@@ -142,7 +157,7 @@ def obtener_ventas_detalladas(numero="", tercero="", usuario="", desde=None, has
         donde, valores = _condiciones("id_venta", "detalle_venta", numero, tercero, usuario, desde, hasta, None)
         if producto:
             donde += (" AND " if donde else " WHERE ") + "p.nombre LIKE %s"
-            valores.append(f"%{producto}%")
+            valores.append(_contiene(producto))
         cursor.execute(f"""
             SELECT d.id_venta, d.fecha, d.estado, d.notas, COALESCE(t.nombre, '-') AS tercero,
                    COALESCE(u.nombre, '-') AS usuario, p.nombre AS producto, dv.cantidad,
@@ -153,7 +168,7 @@ def obtener_ventas_detalladas(numero="", tercero="", usuario="", desde=None, has
             LEFT JOIN clientes t ON t.id_cliente = d.id_cliente
             LEFT JOIN usuarios u ON u.id_usuario = d.id_usuario
             {donde}
-            ORDER BY d.fecha DESC, d.id_venta DESC, p.nombre ASC LIMIT %s""", (*valores, limite))
+            ORDER BY d.fecha DESC, d.id_venta DESC, p.nombre ASC{_tope(limite)[0]}""", (*valores, *_tope(limite)[1]))
         for r in cursor.fetchall():
             documentos.append({
                 'tipo': 'VENTA DETALLADA', 'numero': r['id_venta'], 'fecha': r['fecha'], 'estado': r['estado'],

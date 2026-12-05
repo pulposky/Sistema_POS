@@ -18,7 +18,7 @@ from controllers import ventasController as ventas_controller
 from controllers.actualizarDocumentosController import actualizar_documento, cargar_documento
 from models.facturasModel import LIMITE
 from controllers.facturasController import (
-    acciones_permitidas, anular_documento, filtrar_documentos, listar_documentos, productos_a_elegir,
+    acciones_permitidas, anular_documento, filtrar_documentos, productos_a_elegir,
     vista_documento,
 )
 from models import bitacoraModel
@@ -133,29 +133,29 @@ def facturas(contexto: Contexto) -> Seccion:
         sin_documentos.visible = not documentos
         paginas.mostrar(documentos)
 
+    def consultar(limite=LIMITE):
+        """Los documentos con los filtros de ahora (sin filtros, los más recientes)."""
+        texto = (campo_buscar.value or "").strip()
+        es_numero = texto.lstrip("#").isdigit()
+        return filtrar_documentos(
+            numero=texto.lstrip("#") if es_numero else "", tercero="" if es_numero else texto,
+            usuario=campo_usuario.value, tipo=tipo_filtro.value, fecha_inicio=campo_inicio.value,
+            fecha_fin=campo_fin.value, producto=campo_producto.value, limite=limite)
+
     def crear_informe():
-        # Exporta todo lo encontrado (no solo la página) con texto plano: las celdas de la tabla llevan etiquetas
+        # Exporta TODO lo que cumple los filtros (sin el tope de la pantalla) con texto plano
+        documentos = consultar(limite=None) if len(documentos_vistos) >= LIMITE else documentos_vistos
         if detallado:
-            filas = paginas.todas_las_filas()
+            filas = [hacer_fila(d) for d in documentos]
         else:
             filas = [SimpleNamespace(cells=[SimpleNamespace(content=ft.Text(t)) for t in textos_documento(d)])
-                     for d in documentos_vistos]
+                     for d in documentos]
         crear_informe_tabla(pagina, SimpleNamespace(columns=tabla.columns, rows=filas))
 
     def cargar():
-        """Muestra la lista con los filtros de ahora (sin filtros llena con todo)."""
-        texto = (campo_buscar.value or "").strip()
-        es_numero = texto.lstrip("#").isdigit()
+        """Muestra la lista con los filtros de ahora."""
         try:
-            if any((texto, campo_usuario.value, campo_inicio.value, campo_fin.value, campo_producto.value)) \
-                    or tipo_filtro.value != "TODOS":
-                documentos = filtrar_documentos(
-                    numero=texto.lstrip("#") if es_numero else "", tercero="" if es_numero else texto,
-                    usuario=campo_usuario.value, tipo=tipo_filtro.value, fecha_inicio=campo_inicio.value,
-                    fecha_fin=campo_fin.value, producto=campo_producto.value)
-            else:
-                documentos = listar_documentos()
-            pintar_lista(documentos)
+            pintar_lista(consultar())
         except Exception as err:
             print(f"Error al cargar documentos: {err}")
             contador.value = "No se pudieron cargar los documentos"

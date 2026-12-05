@@ -15,7 +15,7 @@ retorna una fila por cada producto vendido, a diferencia del modo normal que
 retorna una fila por factura/documento.
 """
 
-from models.facturasModel import obtener_documentos, obtener_ventas_detalladas
+from models.facturasModel import LIMITE, obtener_documentos, obtener_ventas_detalladas
 from controllers.actualizarDocumentosController import cargar_documento
 from controllers.ventasController import ajustes_venta_web, borrar_factura
 from controllers.comprasController import anular_compra
@@ -42,7 +42,7 @@ def listar_documentos():
 
 def filtrar_documentos(
     numero="", tercero="", usuario="", tipo="TODOS",
-    fecha_inicio="", fecha_fin="", producto=""
+    fecha_inicio="", fecha_fin="", producto="", limite=LIMITE
 ):
     """
     Filtra la lista de documentos según múltiples criterios de búsqueda.
@@ -90,8 +90,8 @@ def filtrar_documentos(
     filtros = dict(numero=numero, tercero=tercero, usuario=usuario, desde=fecha(fecha_inicio),
                    hasta=fecha(fecha_fin, fin=True), producto=producto)
     if tipo == "VENTAS DETALLADAS":  # una fila por producto vendido
-        return obtener_ventas_detalladas(**filtros)
-    return obtener_documentos(tipo=tipo, **filtros)
+        return obtener_ventas_detalladas(limite=limite, **filtros)
+    return obtener_documentos(tipo=tipo, limite=limite, **filtros)
 
 
 def acciones_permitidas(doc):
